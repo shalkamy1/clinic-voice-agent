@@ -57,8 +57,17 @@ it('never hides the focused appointment under a long doctor name', { viewportWid
     cy.request('PATCH', `/api/v1/settings/doctors/${id}`, { nameAr: 'د. منى السيد عبد الرحمن عبد العزيز محمود أبو الفتوح الشرقاوي المنشاوي الحسيني' });
   });
   cy.visit('/schedule?date=2026-12-29');
-  cy.contains('h2', 'المنشاوي').should('be.visible');
-  cy.document().then((page) => page.fonts.ready);
+  // The font of the names can arrive after the page, and it makes this name taller. `fonts.ready` can be
+  // over before that. Then the page needs one frame to keep the new height clear.
+  cy.contains('h2', 'المنشاوي').should('be.visible').then(($name) => {
+    const { fontWeight, fontSize, fontFamily } = getComputedStyle($name[0]!);
+    return $name[0]!.ownerDocument.fonts.load(`${fontWeight} ${fontSize} ${fontFamily}`, $name.text());
+  });
+  cy.contains('h2', 'المنشاوي').should(($name) => {
+    const row = $name.parents().filter((_, parent) => getComputedStyle(parent).position === 'sticky')[0]!;
+    const clear = parseFloat(getComputedStyle(row.ownerDocument.documentElement).scrollPaddingTop);
+    expect(clear, 'space kept clear for the names').to.be.closeTo(row.getBoundingClientRect().height, 0.5);
+  });
   cy.scrollTo('bottom');
   // Every entry from the last to the first, as Shift+Tab goes. The browser scrolls the same way for both.
   cy.get('ol button').then(($entries) => {

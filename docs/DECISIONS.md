@@ -38,6 +38,6 @@ Choices made for stage 1, with the reason. Details are in `ARCHITECTURE.md`.
 5. **Specialties** are a fixed list for dentistry. Another kind of clinic needs a code change.
 6. **Waiting list** (FR-APT-9, Could) is not built.
 7. **Country check** (NFR-10) comes with live calls. Until then the typed chat runs only on the owner's computer.
-8. **Checks on every change** (T-7, Must) are not running yet. They need the project to be on GitHub, so they come with the first push: a workflow that runs every check that needs no key, and shows the Gemini situations as skipped.
+8. **Situations with real Gemini on every change** (T-7, Must). GitHub runs every check that needs no key on each push. The situations with the real model are skipped there, because the free Gemini key has a small daily limit and does not belong on GitHub yet. Run them by hand until the owner decides.
 9. **Emergencies with real Gemini.** The word checks caught 82% of new emergency sentences on the first try, so the model must catch the rest. Run the emergency situations with a real key, and read every miss, before any caller uses this.
 10. **Bleeding gums.** `لثتي بتنزف` is an emergency today, and the same sentence in English is not. A dentist should decide.

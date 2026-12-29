@@ -97,7 +97,7 @@ npm install
 npm test
 ```
 
-It uses its own temporary database, never yours, and stops everything it started. The model is a script, so these tests say nothing about how well Gemini understands Arabic. **Some tests fail at the moment, because of open bugs.** `docs/QA_REPORT.md` lists them.
+It uses its own temporary database, never yours, and stops everything it started. The model is a script, so these tests say nothing about how well Gemini understands Arabic. `docs/QA_REPORT.md` says what is still open.
 
 | Command in `tests` | What it runs |
 | --- | --- |
@@ -115,6 +115,10 @@ Each part alone:
 | `apps/api` | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` |
 | `apps/web` | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` |
 | `services/ai` | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run pytest` |
+
+### On GitHub
+
+`.github/workflows/checks.yml` runs all of these on every push, except a push that changes only documents that no test reads. A newer push to the same branch stops the older run. There is no Gemini key on GitHub, so the tests with the real model are shown as skipped.
 
 ### Cypress on this computer
 

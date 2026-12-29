@@ -80,7 +80,7 @@ Should, in scope: FR-DSH-6 (roles) and FR-DSH-7 (totals) passed. The API itself 
 | --- | --- | --- |
 | T-1, 2, 3, 5, 6 | Recordings and calls by people | Not tested: not in stage 1 |
 | T-4 Endings written first | 22 situations and 12 attacks have written endings in `services/ai/tests/live/situations.py` | Passed, for text only |
-| T-7 Situations run on every change | They exist, but nothing runs them automatically: the project is not on GitHub yet. They have never run with Gemini | **Open**, not built |
+| T-7 Situations run on every change | GitHub runs every check that needs no key on each push. The situations with real Gemini are skipped there, and have never run | **Partly**, needs a key |
 
 ### General, Must only
 
@@ -109,7 +109,7 @@ Should, in scope: FR-DSH-6 (roles) and FR-DSH-7 (totals) passed. The API itself 
 ## Not tested
 
 - Anything with real Gemini or LiveKit, and any voice.
-- Another computer, Linux, macOS, Neon and Vercel. Other browsers than Chrome.
+- macOS, Neon and Vercel. Linux is only covered by the checks on GitHub. Other browsers than Chrome.
 - A real phone, a screen reader, and the browser's own calendar popup.
 - Many visitors at the same time, over a long time.
 
