@@ -61,7 +61,8 @@ it('never hides the focused appointment under a long doctor name', { viewportWid
   // over before that. Then the page needs one frame to keep the new height clear.
   cy.contains('h2', 'المنشاوي').should('be.visible').then(($name) => {
     const { fontWeight, fontSize, fontFamily } = getComputedStyle($name[0]!);
-    return $name[0]!.ownerDocument.fonts.load(`${fontWeight} ${fontSize} ${fontFamily}`, $name.text());
+    // Only the first font. The ones after it stand in for it and need Arial, which Linux may not have.
+    return $name[0]!.ownerDocument.fonts.load(`${fontWeight} ${fontSize} ${fontFamily.split(',')[0]}`, $name.text());
   });
   cy.contains('h2', 'المنشاوي').should(($name) => {
     const row = $name.parents().filter((_, parent) => getComputedStyle(parent).position === 'sticky')[0]!;
