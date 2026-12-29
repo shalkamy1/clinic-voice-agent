@@ -1,0 +1,196 @@
+@import 'tailwindcss';
+
+/*
+ * Every value of docs/DESIGN.md, and nothing else. The Tailwind defaults are removed, so a class
+ * with a colour, size, corner or spacing that is not listed here does not exist.
+ * Spacing names are pixels: `p-16` is 16px.
+ */
+@theme {
+  --color-*: initial;
+  --color-page: #eef0f1;
+  --color-sheet: #ffffff;
+  --color-raised: #f5f6f7;
+  --color-line: #d9dddf;
+  --color-line-soft: #eaedee;
+  --color-ink: #1b1f22;
+  --color-ink-2: #4a5257;
+  --color-ink-3: #5f686e;
+  --color-enamel: #1d4079;
+  --color-enamel-soft: #e6ecf5;
+  --color-alarm: #b3261e;
+  --color-ok: #23694a;
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-*: initial;
+  --font-ui: var(--font-vazirmatn), sans-serif;
+  --font-sign: var(--font-beiruti), sans-serif;
+
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --text-*: initial;
+  --text-13: 13px;
+  --text-13--line-height: 1.5;
+  --text-14: 14px;
+  --text-14--line-height: 1.6;
+  --text-15: 15px;
+  --text-15--line-height: 1.6;
+  --text-20: 20px;
+  --text-20--line-height: 1.3;
+  --text-21: 21px;
+  --text-21--line-height: 1.3;
+  --text-30: 30px;
+  --text-30--line-height: 1.3;
+
+  --tracking-*: initial;
+  --leading-*: initial;
+
+  --radius-*: initial;
+  --radius-mark: 4px;
+  --radius-plate: 6px;
+  --radius-field: 8px;
+  --radius-box: 12px;
+
+  --shadow-*: initial;
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.1);
+
+  --spacing: initial;
+  --spacing-0: 0;
+  --spacing-4: 4px;
+  --spacing-8: 8px;
+  --spacing-12: 12px;
+  --spacing-16: 16px;
+  --spacing-20: 20px;
+  --spacing-24: 24px;
+  --spacing-32: 32px;
+  --spacing-48: 48px;
+  /* Fixed measures, not spacing steps */
+  --spacing-icon: 18px;
+  --spacing-touch: 44px;
+  --spacing-line: 56px;
+  --spacing-header: 60px;
+  --spacing-times: 68px;
+  --spacing-aside: 336px;
+  --spacing-column: 176px;
+
+  --container-*: initial;
+  --container-text: 640px;
+  --container-form: 480px;
+  --container-wide: 960px;
+  --container-page: 1520px;
+
+  --breakpoint-*: initial;
+  --breakpoint-tablet: 640px;
+  --breakpoint-desk: 1100px;
+
+  --animate-*: initial;
+  --animate-arrive: arrive 2s ease-out;
+  @keyframes arrive {
+    from {
+      background-color: var(--color-enamel-soft);
+    }
+    to {
+      background-color: transparent;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-page);
+    color: var(--color-ink);
+    font: 400 15px/1.6 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  h1,
+  h2 {
+    font-family: var(--font-sign);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  a,
+  button,
+  select,
+  input {
+    touch-action: manipulation;
+  }
+  button,
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-enamel);
+    outline-offset: 2px;
+  }
+}
+
+/* One look for every field and button, so that no screen invents its own. */
+@layer components {
+  .field {
+    @apply h-touch w-full min-w-0 rounded-field border border-ink-3 bg-sheet px-12 text-15 text-ink;
+  }
+  .field[aria-invalid='true'] {
+    @apply border-alarm;
+  }
+  .field:disabled {
+    @apply border-line bg-raised text-ink-2 opacity-100;
+  }
+  .button {
+    @apply inline-flex min-h-touch items-center justify-center gap-8 rounded-field px-16 font-medium;
+  }
+  .button-main {
+    @apply bg-ink text-white hover:bg-ink-2 disabled:bg-ink-3;
+  }
+  .button-plain {
+    @apply border border-line bg-sheet text-ink hover:bg-raised disabled:text-ink-3;
+  }
+  .button-alarm {
+    @apply border border-line bg-sheet text-alarm hover:bg-raised;
+  }
+  .link {
+    @apply inline-flex min-h-touch items-center text-enamel underline underline-offset-4;
+  }
+  .box {
+    @apply rounded-box border border-line bg-sheet;
+  }
+}
+
+/*
+ * The browser puts its own arrow against the edge of a list. This one keeps the space of a field.
+ * Every list is on an Arabic page, so the arrow is on the left. Outside the layers, so that the
+ * padding of a class does not put text under the arrow.
+ */
+select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a5257' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: left 12px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+}
+
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

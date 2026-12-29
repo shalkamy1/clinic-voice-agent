@@ -1,0 +1,4 @@
+.next/
+cypress/screenshots/
+next-env.d.ts
+*.tsbuildinfo

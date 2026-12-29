@@ -1,0 +1,129 @@
+import type { Sql } from '../database';
+import { at } from '../database';
+import { formatInstant } from '../time/cairo';
+import { momentLabel } from '../time/labels';
+import { endOf, type Booked, type Doctor } from './rules';
+
+export interface Appointment {
+  id: string;
+  doctorId: string;
+  doctorNameAr: string;
+  doctorNameEn: string;
+  patientName: string;
+  patientPhone: string;
+  start: number;
+  end: number;
+  status: 'booked' | 'cancelled';
+  source: 'ai' | 'dashboard' | 'seed';
+}
+
+interface AppointmentRow {
+  id: string;
+  doctor_id: string;
+  doctor_name_ar: string;
+  doctor_name_en: string;
+  patient_name: string;
+  patient_phone: string;
+  starts_at: number;
+  ends_at: number;
+  status: Appointment['status'];
+  source: Appointment['source'];
+}
+
+/** `where` is SQL written in this code base, never input. $1 is the clinic. */
+export async function findAppointments(
+  sql: Sql,
+  clinicId: string,
+  where: string,
+  values: unknown[],
+): Promise<Appointment[]> {
+  const rows = await sql.query<AppointmentRow>(
+    `SELECT a.*, d.name_ar AS doctor_name_ar, d.name_en AS doctor_name_en
+     FROM appointments a JOIN doctors d ON d.clinic_id = a.clinic_id AND d.id = a.doctor_id
+     WHERE a.clinic_id = $1 AND (${where})
+     ORDER BY a.starts_at, d.position`,
+    [clinicId, ...values],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    doctorId: row.doctor_id,
+    doctorNameAr: row.doctor_name_ar,
+    doctorNameEn: row.doctor_name_en,
+    patientName: row.patient_name,
+    patientPhone: row.patient_phone,
+    start: row.starts_at,
+    end: row.ends_at,
+    status: row.status,
+    source: row.source,
+  }));
+}
+
+export async function findAppointment(sql: Sql, clinicId: string, id: string): Promise<Appointment | undefined> {
+  return (await findAppointments(sql, clinicId, 'a.id = $2', [id]))[0];
+}
+
+export async function insertAppointment(
+  sql: Sql,
+  clinicId: string,
+  doctor: Doctor,
+  start: number,
+  patient: { name: string; phone: string },
+  source: Appointment['source'],
+): Promise<Appointment> {
+  const [row] = await sql.query<{ id: string }>(
+    `INSERT INTO appointments (clinic_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [clinicId, doctor.id, patient.name, patient.phone, at(start), at(endOf(doctor, start)), source],
+  );
+  return (await findAppointment(sql, clinicId, row!.id))!;
+}
+
+/** Keeps the ID and works out the end again. */
+export async function moveAppointment(sql: Sql, clinicId: string, id: string, doctor: Doctor, start: number) {
+  await sql.query(
+    `UPDATE appointments SET doctor_id = $3, starts_at = $4, ends_at = $5 WHERE clinic_id = $1 AND id = $2`,
+    [clinicId, id, doctor.id, at(start), at(endOf(doctor, start))],
+  );
+}
+
+export async function markCancelled(sql: Sql, clinicId: string, id: string): Promise<void> {
+  await sql.query(`UPDATE appointments SET status = 'cancelled' WHERE clinic_id = $1 AND id = $2`, [clinicId, id]);
+}
+
+export function asBooked(appointment: Appointment): Booked {
+  return {
+    id: appointment.id,
+    doctorId: appointment.doctorId,
+    start: appointment.start,
+    end: appointment.end,
+  };
+}
+
+/** A saved appointment as a slot. Its own end is used, because the doctor's length may have changed. */
+export function appointmentSlotDto(appointment: Appointment): object {
+  const label = momentLabel(appointment.start);
+  return {
+    doctorId: appointment.doctorId,
+    doctorNameAr: appointment.doctorNameAr,
+    doctorNameEn: appointment.doctorNameEn,
+    startsAt: formatInstant(appointment.start),
+    endsAt: formatInstant(appointment.end),
+    labelAr: label.ar,
+    labelEn: label.en,
+  };
+}
+
+export function appointmentDto(appointment: Appointment): object {
+  return {
+    id: appointment.id,
+    doctorId: appointment.doctorId,
+    doctorNameAr: appointment.doctorNameAr,
+    doctorNameEn: appointment.doctorNameEn,
+    patientName: appointment.patientName,
+    patientPhone: appointment.patientPhone,
+    startsAt: formatInstant(appointment.start),
+    endsAt: formatInstant(appointment.end),
+    status: appointment.status,
+    source: appointment.source,
+  };
+}

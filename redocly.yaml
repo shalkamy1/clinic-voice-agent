@@ -1,0 +1,8 @@
+# Lint the contract with: npx @redocly/cli lint docs/openapi.yaml
+extends: [recommended]
+rules:
+  # Errors use one `default` response. The codes are in x-error-codes.
+  operation-4xx-response: off
+  no-server-example.com: off
+  # It misreads the `not` that forbids sending minute and minutePhrase together.
+  no-required-schema-properties-undefined: off

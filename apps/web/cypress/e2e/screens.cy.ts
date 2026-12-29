@@ -1,0 +1,156 @@
+/** Every page at three widths: no sideways scrolling, no accessibility problem, and a picture to look at. */
+const SIZES = [390, 768, 1440];
+const shot = (name: string, width: number) => {
+  cy.checkPage();
+  cy.screenshot(`${name}-${width}`, {
+    capture: 'fullPage',
+    overwrite: true,
+    // A tall page is put together from several pictures, and the row of names would be in each one.
+    onBeforeScreenshot: ($page) => {
+      $page.find('*').each((_, element) => {
+        if (getComputedStyle(element).position === 'sticky') element.style.position = 'static';
+      });
+    },
+  });
+};
+
+for (const width of SIZES) {
+  describe(`${width} wide`, { viewportWidth: width, viewportHeight: width === 390 ? 844 : 1000 }, () => {
+    beforeEach(() => cy.mock('reset'));
+
+    it('pages without a clinic copy', () => {
+      cy.visit('/');
+      shot('start', width);
+      cy.visit('/results');
+      cy.contains('لسه مفيش حاجة اتقاست');
+      shot('results-ar', width);
+      cy.visit('/en/results');
+      cy.contains('Nothing has been measured yet');
+      cy.get('html').should('have.attr', 'dir', 'ltr');
+      shot('results-en', width);
+      cy.visit('/schedule');
+      cy.contains('مفيش نسخة مفتوحة');
+      shot('no-copy', width);
+      cy.visit('/nothing-here', { failOnStatusCode: false });
+      cy.contains('الصفحة دي مش موجودة');
+      shot('not-found', width);
+    });
+
+    it('the schedule', () => {
+      cy.openClinic();
+      cy.contains('مفيش حد مستني');
+      shot('schedule-new', width);
+      cy.mock('callback');
+      cy.mock('emergency');
+      cy.contains('كلمه دلوقتي', { timeout: 8000 });
+      // Three days on, so that the day is full and never today
+      cy.request('/api/v1/session').its('body.now').then((now: string) => {
+        const day = new Date(`${now.slice(0, 10)}T00:00:00Z`);
+        day.setUTCDate(day.getUTCDate() + (new Date(day.getTime() + 3 * 86_400_000).getUTCDay() === 5 ? 4 : 3));
+        const date = day.toISOString().slice(0, 10);
+        cy.mock('fill', { date });
+        cy.visit(`/schedule?date=${date}`);
+      });
+      cy.contains('عبد الرحمن محمد');
+      cy.contains('كلمه دلوقتي');
+      shot('schedule-full', width);
+      cy.contains('ol button', 'عبد الرحمن محمد').click();
+      cy.get('dialog[open]').should('be.visible');
+      cy.checkPage();
+      cy.screenshot(`form-${width}`, { capture: 'viewport', overwrite: true });
+    });
+
+    it('a day off', () => {
+      cy.openClinic();
+      cy.request('/api/v1/settings').its('body.holidays.0.date').then((date: string) => cy.visit(`/schedule?date=${date}`));
+      cy.contains('العيادة إجازة في اليوم ده');
+      shot('schedule-holiday', width);
+    });
+
+    it('calls, totals and settings', () => {
+      cy.openClinic();
+      cy.visit('/calls');
+      cy.contains('مفيش مكالمات لسه');
+      shot('calls-empty', width);
+      cy.mock('booking', { date: '2000-01-01' });
+      cy.mock('callback');
+      cy.mock('emergency');
+      cy.contains('ul a', 'احتمال طوارئ', { timeout: 8000 });
+      shot('calls', width);
+      cy.contains('ul a', 'احتمال طوارئ').click();
+      cy.contains('h2', 'الكلام المكتوب');
+      shot('call', width);
+      cy.visit('/totals');
+      cy.contains('ليه المكالمة راحت');
+      shot('totals', width);
+      cy.visit('/settings');
+      cy.contains('label', 'اسم العيادة بالعربي');
+      shot('settings-clinic', width);
+      for (const [part, name] of [['doctors', 'الدكاترة'], ['holidays', 'الإجازات'], ['prices', 'الأسعار'], ['insurers', 'التأمين']]) {
+        cy.contains('nav button', name!).click();
+        if (part === 'doctors') cy.contains('button', 'د. منى السيد').click();
+        shot(`settings-${part}`, width);
+      }
+    });
+  });
+}
+
+/** Three more doctors, one with a long name, who work every day but Friday. */
+function hireThree() {
+  const hired = [['د. عبد الرحمن محمد عبد العزيز السيد الشرقاوي', 'general'], ['د. هالة فوزي', 'surgery'], ['د. ماجد رمزي', 'endodontics']];
+  for (const [nameAr, specialty] of hired) {
+    cy.request('POST', '/api/v1/settings/doctors', { nameAr, nameEn: 'Dr. Example', specialty, appointmentMinutes: 30 })
+      .its('body.doctors')
+      .then((doctors) => {
+        const hours = [0, 1, 2, 3, 4, 6].map((weekday) => ({ weekday, start: '09:00', end: '17:00' }));
+        cy.request('PUT', `/api/v1/settings/doctors/${doctors.at(-1).doctor.id}/hours`, { hours });
+      });
+  }
+}
+
+for (const width of [768, 1440]) {
+  it(`six doctors at ${width}: names and times stay on the screen`, { viewportWidth: width, viewportHeight: 1000 }, () => {
+    cy.mock('reset');
+    cy.openClinic();
+    hireThree();
+    cy.request('/api/v1/session').its('body.now').then((now: string) => {
+      const day = new Date(`${now.slice(0, 10)}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + (new Date(day.getTime() + 3 * 86_400_000).getUTCDay() === 5 ? 4 : 3));
+      const date = day.toISOString().slice(0, 10);
+      cy.mock('fill', { date });
+      cy.visit(`/schedule?date=${date}`);
+    });
+    cy.get('h2').filter(':contains("د. ")').should('have.length', 6);
+    cy.checkPage();
+    cy.screenshot(`six-doctors-${width}`, { capture: 'viewport', overwrite: true });
+
+    const lines = () => cy.get('ol[aria-label="الساعات"]').parent().parent();
+    // The names follow the lines. Right to left, the far end is a negative number.
+    lines().then((box) => {
+      box[0]!.scrollLeft = -9999;
+    });
+    cy.scrollTo(0, 900);
+    cy.get('[aria-label="أسماء الدكاترة"]').should((names) => {
+      expect(names[0]!.getBoundingClientRect().top, 'names').to.equal(0);
+      expect(names[0]!.scrollLeft).to.be.lessThan(0);
+      const frame = names[0]!.getBoundingClientRect();
+      const columns = Cypress.$('ol[aria-label^="مواعيد "]').toArray();
+      names.find('h2').each((index, name) => {
+        const [plate, column] = [name.closest('.grid > div')!.getBoundingClientRect(), columns[index]!.getBoundingClientRect()];
+        expect(Math.abs(plate.left - column.left), `name ${index + 1} over its column`).to.be.below(1);
+        expect(column.width, 'column').to.be.within(175, 185);
+      });
+      const last = names.find('h2').last()[0]!.getBoundingClientRect();
+      expect(last.left, 'last name').to.be.at.least(frame.left);
+      const times = Cypress.$('ol[aria-label="الساعات"]')[0]!.getBoundingClientRect();
+      expect(Math.abs(times.right - frame.right), 'times').to.be.below(1);
+    });
+    cy.checkPage();
+    cy.screenshot(`six-doctors-scrolled-${width}`, { capture: 'viewport', overwrite: true });
+    // And the lines follow the names.
+    cy.get('[aria-label="أسماء الدكاترة"]').then((names) => {
+      names[0]!.scrollLeft = 0;
+    });
+    lines().should((box) => expect(box[0]!.scrollLeft).to.equal(0));
+  });
+}

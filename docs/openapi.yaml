@@ -1,0 +1,1246 @@
+openapi: 3.1.0
+info:
+  title: Clinic Voice Receptionist API
+  version: 1.0.0
+  description: |
+    Shapes only. The behaviour is in docs/ARCHITECTURE.md.
+    `x-error-codes` lists the codes an operation can return, by status. Every operation can also
+    return 500 `internal_error`. Operations with a body, path or query value can return 400
+    `validation_failed`.
+  license: { name: MIT, identifier: MIT }
+servers:
+  - { url: 'http://localhost:3101', description: Local API }
+  - { url: 'http://localhost:3100/api', description: The same API as the browser reaches it }
+security:
+  - visitor: []
+tags:
+  - { name: system, description: No sign-in }
+  - { name: session, description: The visitor and their clinic copy }
+  - { name: dashboard, description: Receptionist or manager }
+  - { name: settings, description: 'Read by both roles, written by the manager' }
+  - { name: ai, description: AI service only }
+
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      tags: [system]
+      summary: The API is up and can reach the database
+      security: []
+      responses:
+        '200':
+          description: Up
+          content: { application/json: { schema: { type: object, additionalProperties: false, required: [ok], properties: { ok: { const: true } } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/session:
+    post:
+      operationId: startSession
+      tags: [session]
+      summary: Get a clinic copy, or the live one this visitor already has
+      description: >-
+        No body. Sets the cookie `cvr_visitor` when the request has no valid one. Two requests at the
+        same moment from one visitor give one copy: 201 for the first and 200 for the other.
+      security: []
+      x-error-codes: { '503': [demo_full] }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '201': { $ref: '#/components/responses/Session' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: getSession
+      tags: [session]
+      summary: The current session
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/session/role:
+    put:
+      operationId: setRole
+      tags: [session]
+      summary: Look at the demo as the other role
+      x-error-codes: { '401': [no_session, session_expired] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [role], properties: { role: { $ref: '#/components/schemas/Role' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/updates:
+    get:
+      operationId: getUpdates
+      tags: [dashboard]
+      summary: Has anything changed? Asked every 3 seconds
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200':
+          description: The current state
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [revision, newCallbacks, openEmergencies]
+                properties:
+                  revision: { type: integer, description: Goes up on every write to this copy }
+                  newCallbacks: { type: integer, description: 'Callbacks with status new, emergencies included' }
+                  openEmergencies:
+                    type: array
+                    description: >-
+                      IDs of callbacks with reason emergency and status new. A callback always enters this
+                      list when its reason first becomes emergency, whatever its status was before
+                    items: { $ref: '#/components/schemas/Id' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/schedule:
+    get:
+      operationId: getSchedule
+      tags: [dashboard]
+      summary: One day for every doctor
+      x-error-codes: { '401': [no_session, session_expired] }
+      parameters:
+        - { name: date, in: query, required: true, schema: { $ref: '#/components/schemas/LocalDate' } }
+      responses:
+        '200':
+          description: >-
+            Doctors by position. An inactive doctor is included only if they have an appointment that
+            day. Cancelled appointments are left out.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [date, holiday, doctors]
+                properties:
+                  date: { $ref: '#/components/schemas/LocalDate' }
+                  holiday:
+                    oneOf: [{ $ref: '#/components/schemas/Holiday' }, { type: 'null' }]
+                  doctors:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [doctor, hours, appointments]
+                      properties:
+                        doctor: { $ref: '#/components/schemas/Doctor' }
+                        hours:
+                          type: array
+                          description: Working ranges on that weekday. Empty on a holiday
+                          items: { $ref: '#/components/schemas/TimeRange' }
+                        appointments:
+                          type: array
+                          description: By start time
+                          items: { $ref: '#/components/schemas/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/availability:
+    get:
+      operationId: getFreeTimes
+      tags: [dashboard]
+      summary: Every free start time of one doctor on one date, for the appointment form
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found] }
+      parameters:
+        - { name: doctorId, in: query, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: date, in: query, required: true, schema: { $ref: '#/components/schemas/LocalDate' } }
+        - name: ignoreAppointmentId
+          in: query
+          description: The appointment being edited, so its own time counts as free
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: In time order. `reason` is null when `slots` is not empty
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [slots, reason]
+                properties:
+                  slots: { type: array, items: { $ref: '#/components/schemas/Slot' } }
+                  reason:
+                    oneOf: [{ $ref: '#/components/schemas/UnavailableReason' }, { type: 'null' }]
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/appointments:
+    post:
+      operationId: createAppointment
+      tags: [dashboard]
+      summary: Add an appointment by hand
+      description: A second identical request gets `slot_unavailable`, never a second appointment.
+      x-error-codes: { '400': [invalid_phone], '401': [no_session, session_expired], '404': [not_found], '409': [slot_unavailable] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [doctorId, startsAt, patientName, patientPhone]
+              properties:
+                doctorId: { $ref: '#/components/schemas/Id' }
+                startsAt: { $ref: '#/components/schemas/Instant' }
+                patientName: { $ref: '#/components/schemas/PersonName' }
+                patientPhone: { $ref: '#/components/schemas/PhoneInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/appointments/{appointmentId}:
+    parameters: [{ $ref: '#/components/parameters/AppointmentId' }]
+    patch:
+      operationId: updateAppointment
+      tags: [dashboard]
+      summary: Move an appointment, or correct the name or phone
+      description: Send only what changes. The booking rules run only if the doctor or time changes.
+      x-error-codes:
+        '400': [invalid_phone]
+        '401': [no_session, session_expired]
+        '404': [not_found]
+        '409': [slot_unavailable, appointment_in_past, appointment_cancelled]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                doctorId: { $ref: '#/components/schemas/Id' }
+                startsAt: { $ref: '#/components/schemas/Instant' }
+                patientName: { $ref: '#/components/schemas/PersonName' }
+                patientPhone: { $ref: '#/components/schemas/PhoneInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/appointments/{appointmentId}/cancel:
+    parameters: [{ $ref: '#/components/parameters/AppointmentId' }]
+    post:
+      operationId: cancelAppointment
+      tags: [dashboard]
+      summary: Cancel an appointment. No body. Safe to repeat
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found], '409': [appointment_in_past] }
+      responses:
+        '200': { $ref: '#/components/responses/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/calls:
+    get:
+      operationId: listCalls
+      tags: [dashboard]
+      summary: The newest 100 calls, newest first
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200':
+          description: The calls
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [calls]
+                properties:
+                  calls: { type: array, items: { $ref: '#/components/schemas/CallSummary' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/calls/{callId}:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    get:
+      operationId: getCall
+      tags: [dashboard]
+      summary: One call with its transcript
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found] }
+      responses:
+        '200':
+          description: The call. The transcript is empty until the call has ended
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CallDetail' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/callbacks:
+    get:
+      operationId: listCallbacks
+      tags: [dashboard]
+      summary: All callback requests
+      description: Emergencies that are not done come first, then the others by status new, called, done. Newest first inside each group.
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200':
+          description: The callbacks
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [callbacks]
+                properties:
+                  callbacks: { type: array, items: { $ref: '#/components/schemas/Callback' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/callbacks/{callbackId}:
+    parameters:
+      - { name: callbackId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    patch:
+      operationId: setCallbackStatus
+      tags: [dashboard]
+      summary: Change the status, in any direction
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [status], properties: { status: { $ref: '#/components/schemas/CallbackStatus' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Callback' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/stats:
+    get:
+      operationId: getStats
+      tags: [dashboard]
+      summary: Totals for this clinic copy
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200':
+          description: The totals
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [calls, bookings, handovers, handoverReasons]
+                properties:
+                  calls: { type: integer, description: 'All calls, in any state' }
+                  bookings: { type: integer, description: Confirmed proposals of kind book }
+                  handovers: { type: integer, description: 'All callbacks, emergencies included' }
+                  handoverReasons:
+                    type: array
+                    description: Most common first. Reasons with no callback are left out
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [reason, count]
+                      properties:
+                        reason: { $ref: '#/components/schemas/CallbackReason' }
+                        count: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: All settings, inactive doctors included
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/clinic:
+    put:
+      operationId: setClinic
+      tags: [settings]
+      summary: Name, address and phone
+      x-error-codes: { '400': [invalid_phone], '401': [no_session, session_expired], '403': [manager_only] }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Clinic' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/doctors:
+    post:
+      operationId: addDoctor
+      tags: [settings]
+      summary: Add a doctor after the last one, active and with no hours
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nameAr, nameEn, specialty, appointmentMinutes]
+              properties:
+                nameAr: { $ref: '#/components/schemas/PersonName' }
+                nameEn: { $ref: '#/components/schemas/PersonName' }
+                specialty: { $ref: '#/components/schemas/SpecialtyCode' }
+                appointmentMinutes: { $ref: '#/components/schemas/AppointmentMinutes' }
+      responses:
+        '201': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/doctors/{doctorId}:
+    parameters: [{ $ref: '#/components/parameters/DoctorId' }]
+    patch:
+      operationId: updateDoctor
+      tags: [settings]
+      summary: Change a doctor, or make them inactive. Doctors are never deleted
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only], '404': [not_found], '409': [doctor_has_appointments] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                nameAr: { $ref: '#/components/schemas/PersonName' }
+                nameEn: { $ref: '#/components/schemas/PersonName' }
+                specialty: { $ref: '#/components/schemas/SpecialtyCode' }
+                appointmentMinutes: { $ref: '#/components/schemas/AppointmentMinutes' }
+                active: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/doctors/{doctorId}/hours:
+    parameters: [{ $ref: '#/components/parameters/DoctorId' }]
+    put:
+      operationId: setDoctorHours
+      tags: [settings]
+      summary: Replace all working hours of a doctor
+      description: Ranges on one weekday must not overlap, and each must end after it starts, else `validation_failed`.
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only], '404': [not_found] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [hours]
+              properties:
+                hours: { type: array, maxItems: 28, items: { $ref: '#/components/schemas/WeekdayRange' } }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/holidays:
+    put:
+      operationId: setHolidays
+      tags: [settings]
+      summary: Replace all holidays. The whole clinic is closed on these dates
+      description: Two with the same date give `validation_failed`.
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [holidays]
+              properties:
+                holidays: { type: array, maxItems: 60, items: { $ref: '#/components/schemas/Holiday' } }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/prices:
+    put:
+      operationId: setPrices
+      tags: [settings]
+      summary: Replace the whole price list, in this order
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [prices]
+              properties:
+                prices: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Price' } }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/settings/insurers:
+    put:
+      operationId: setInsurers
+      tags: [settings]
+      summary: Replace the whole list of accepted insurers, in this order
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [insurers]
+              properties:
+                insurers: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Insurer' } }
+      responses:
+        '200': { $ref: '#/components/responses/Settings' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    put:
+      operationId: startCall
+      tags: [ai]
+      summary: Start a call on one clinic copy. Safe to repeat
+      description: >-
+        The AI service makes the callId. Repeating it with the same clinicId returns the same call.
+        With another clinicId it is `call_id_taken`. If the call has ended it is `call_ended`.
+      security: [{ aiService: [] }]
+      x-error-codes:
+        '401': [bad_service_key]
+        '404': [clinic_not_found]
+        '409': [call_id_taken, call_ended]
+        '429': [visitor_limit_reached, daily_limit_reached]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [clinicId], properties: { clinicId: { $ref: '#/components/schemas/Id' } } }
+      responses:
+        '200': { $ref: '#/components/responses/StartedCall' }
+        '201': { $ref: '#/components/responses/StartedCall' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}/availability:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    post:
+      operationId: findTimes
+      tags: [ai]
+      summary: Turn spoken words into times and check them. Changes nothing
+      security: [{ aiService: [] }]
+      x-error-codes: { '401': [bad_service_key], '404': [call_not_found, not_found], '409': [call_ended] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Exactly one of doctorId and specialty. A specialty with no active doctor gives `not_found`
+              required: [when]
+              oneOf:
+                - required: [doctorId]
+                - required: [specialty]
+              properties:
+                doctorId: { $ref: '#/components/schemas/Id' }
+                specialty: { $ref: '#/components/schemas/SpecialtyCode' }
+                when: { $ref: '#/components/schemas/When' }
+            example:
+              specialty: general
+              when:
+                said: بكرة الساعة خمسة ونص
+                day: { kind: tomorrow }
+                time: { kind: clock, hour: 5, minutePhrase: half, part: unspecified, relation: at }
+      responses:
+        '200':
+          description: See section 6.3 of the architecture
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimesAnswer' }
+              examples:
+                available:
+                  value:
+                    status: available
+                    slots:
+                      - doctorId: 6b0c1f4e-3f0a-4c55-9d0e-0d4f5f1f9a01
+                        doctorNameAr: د. منى السيد
+                        doctorNameEn: Dr. Mona El-Sayed
+                        startsAt: '2026-12-29T17:30:00+02:00'
+                        endsAt: '2026-12-29T18:00:00+02:00'
+                        labelAr: الثلاثاء 29 ديسمبر الساعة 5:30 مساءً
+                        labelEn: Tuesday 29 December at 5:30 PM
+                ambiguous:
+                  value:
+                    status: ambiguous
+                    about: day
+                    options:
+                      - labelAr: الخميس 31 ديسمبر
+                        labelEn: Thursday 31 December
+                        when:
+                          said: الخميس الجاي الساعة ستة
+                          day: { kind: exact_date, date: '2026-12-31' }
+                          time: { kind: clock, hour: 6, minute: 0, part: unspecified, relation: at }
+                      - labelAr: الخميس 7 يناير
+                        labelEn: Thursday 7 January
+                        when:
+                          said: الخميس الجاي الساعة ستة
+                          day: { kind: exact_date, date: '2027-01-07' }
+                          time: { kind: clock, hour: 6, minute: 0, part: unspecified, relation: at }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}/appointments/search:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    post:
+      operationId: searchAppointments
+      tags: [ai]
+      summary: The caller's own future appointments, matched on phone and name together
+      security: [{ aiService: [] }]
+      x-error-codes: { '400': [invalid_phone], '401': [bad_service_key], '404': [call_not_found], '409': [call_ended], '429': [too_many_searches] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [phone, name]
+              properties:
+                phone: { $ref: '#/components/schemas/PhoneInput' }
+                name: { $ref: '#/components/schemas/PersonName' }
+      responses:
+        '200':
+          description: By start time. An empty list never says which of the two did not match
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [appointments]
+                properties:
+                  appointments:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [appointmentId, slot]
+                      properties:
+                        appointmentId: { $ref: '#/components/schemas/Id' }
+                        slot: { $ref: '#/components/schemas/Slot' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}/proposals:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    post:
+      operationId: propose
+      tags: [ai]
+      summary: Prepare a booking, move or cancellation to read back. Books nothing
+      security: [{ aiService: [] }]
+      x-error-codes:
+        '400': [invalid_phone]
+        '401': [bad_service_key]
+        '404': [call_not_found, not_found]
+        '409': [call_ended, emergency_call, slot_unavailable, same_slot, appointment_in_past, appointment_cancelled]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ProposalInput' } } }
+      responses:
+        '201':
+          description: Read this back, then wait for the caller
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [proposalId, kind, readBackAr, readBackEn, expiresAt]
+                properties:
+                  proposalId: { $ref: '#/components/schemas/Id' }
+                  kind: { $ref: '#/components/schemas/ProposalKind' }
+                  readBackAr: { type: string }
+                  readBackEn: { type: string }
+                  expiresAt: { $ref: '#/components/schemas/Instant' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}/proposals/{proposalId}/confirm:
+    parameters:
+      - { $ref: '#/components/parameters/CallId' }
+      - { name: proposalId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      operationId: confirmProposal
+      tags: [ai]
+      summary: The caller said yes, so do it. Safe to repeat
+      security: [{ aiService: [] }]
+      x-error-codes:
+        '401': [bad_service_key]
+        '404': [call_not_found, not_found]
+        '409': [call_ended, emergency_call, proposal_closed, proposal_expired, confirm_needs_new_turn, appointment_changed, appointment_in_past, slot_unavailable]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [callerTurn, callerSaid]
+              properties:
+                callerTurn: { $ref: '#/components/schemas/CallerTurn' }
+                callerSaid: { type: string, minLength: 1, maxLength: 500, description: 'The caller''s exact words that said yes. The AI service cuts them to the limit' }
+      responses:
+        '200':
+          description: Saved. Say so only if appointment.status is what the kind asked for
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [kind, appointment, labelAr, labelEn]
+                properties:
+                  kind: { $ref: '#/components/schemas/ProposalKind' }
+                  appointment: { $ref: '#/components/schemas/Appointment' }
+                  labelAr: { type: string }
+                  labelEn: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}/callback:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    put:
+      operationId: handOver
+      tags: [ai]
+      summary: Create or update this call's one callback request. Safe to repeat
+      description: >-
+        Fields left out keep their saved value. A name or phone that is null or not usable is treated
+        as left out, and a long summary is cut to its first 1000 characters, so none of them can make
+        the API refuse a callback. The answer shows what was saved. When the reason first becomes
+        `emergency`, the status goes back to `new`. Sending `emergency` again does not change the
+        status, and another reason sent later does not replace `emergency`.
+      security: [{ aiService: [] }]
+      x-error-codes: { '401': [bad_service_key], '404': [call_not_found], '409': [call_ended] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, summary]
+              properties:
+                reason: { $ref: '#/components/schemas/CallbackReason' }
+                summary: { type: string, description: 'What the caller wants, in Arabic, with any number as the caller said it. Can be empty' }
+                name: { type: [string, 'null'], description: Any text. Ignored if it is not 2 to 80 characters after trimming }
+                phone: { type: [string, 'null'], description: Any text. Ignored if it is not an Egyptian mobile number }
+      responses:
+        '200': { $ref: '#/components/responses/Callback' }
+        '201': { $ref: '#/components/responses/Callback' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/ai/calls/{callId}/end:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    post:
+      operationId: endCall
+      tags: [ai]
+      summary: Save the summary and transcript. The first one is kept, a repeat returns it
+      security: [{ aiService: [] }]
+      x-error-codes: { '401': [bad_service_key], '404': [call_not_found] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endReason, summary, transcript]
+              properties:
+                endReason: { type: string, enum: [completed, caller_left, silence, time_limit, error] }
+                summary: { type: string, maxLength: 1000, description: 'In Arabic. Can be empty. The AI service cuts it to the limit' }
+                transcript: { type: array, maxItems: 300, description: The last 300 lines if there are more, items: { $ref: '#/components/schemas/TranscriptLine' } }
+      responses:
+        '200':
+          description: Ended
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CallDetail' }
+        default: { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    visitor: { type: apiKey, in: cookie, name: cvr_visitor }
+    aiService: { type: http, scheme: bearer, description: AI_SERVICE_KEY }
+
+  parameters:
+    AppointmentId: { name: appointmentId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    CallId: { name: callId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    DoctorId: { name: doctorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+
+  responses:
+    Error:
+      description: An error. The operation's x-error-codes lists the codes
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Session:
+      description: The session. 201 means a new copy was made
+      content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } }
+    Appointment:
+      description: The appointment as saved
+      content: { application/json: { schema: { $ref: '#/components/schemas/Appointment' } } }
+    Callback:
+      description: The callback request as saved
+      content: { application/json: { schema: { $ref: '#/components/schemas/Callback' } } }
+    Settings:
+      description: All settings, after any change
+      content: { application/json: { schema: { $ref: '#/components/schemas/Settings' } } }
+    StartedCall:
+      description: The call and everything the AI service may say about the clinic. 201 means new
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [callId, startedAt, deadlineAt, clinic]
+            properties:
+              callId: { $ref: '#/components/schemas/Id' }
+              startedAt: { $ref: '#/components/schemas/Instant' }
+              deadlineAt: { $ref: '#/components/schemas/Instant' }
+              clinic:
+                allOf:
+                  - $ref: '#/components/schemas/Settings'
+                description: Active doctors only, and holidays from today on
+
+  schemas:
+    Id: { type: string, format: uuid }
+    Instant: { type: string, format: date-time, examples: ['2026-12-29T17:30:00+02:00'] }
+    LocalDate: { type: string, format: date, description: A date in Cairo }
+    LocalTime: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 'A clock time in Cairo, up to 23:59. 24:00 is not supported (D-19)' }
+    Weekday: { type: integer, minimum: 0, maximum: 6, description: 0 is Sunday }
+    PersonName: { type: string, minLength: 2, maxLength: 80 }
+    Label: { type: string, minLength: 1, maxLength: 120 }
+    PhoneInput: { type: string, maxLength: 30, description: 'Any usual way of writing an Egyptian mobile number. The API cleans it' }
+    Phone: { type: string, pattern: '^01[0125][0-9]{8}$' }
+    CallerTurn: { type: integer, minimum: 1, maximum: 2147483647, description: 'Number of the caller''s latest message, from 1' }
+    AppointmentMinutes: { type: integer, minimum: 10, maximum: 120, multipleOf: 5 }
+    Role: { type: string, enum: [receptionist, manager] }
+    SpecialtyCode: { type: string, enum: [general, orthodontics, pediatric, endodontics, surgery] }
+    ProposalKind: { type: string, enum: [book, reschedule, cancel] }
+    CallbackStatus: { type: string, enum: [new, called, done] }
+    CallbackReason: { type: string, enum: [caller_asked, angry, emergency, not_understood, unanswered_question, other] }
+    UnavailableReason: { type: string, enum: [past, too_far, holiday, doctor_off, outside_hours, not_a_start_time, taken] }
+
+    ErrorCode:
+      type: string
+      enum:
+        - validation_failed
+        - invalid_phone
+        - no_session
+        - session_expired
+        - bad_service_key
+        - manager_only
+        - not_found
+        - clinic_not_found
+        - call_not_found
+        - slot_unavailable
+        - same_slot
+        - appointment_changed
+        - appointment_in_past
+        - appointment_cancelled
+        - doctor_has_appointments
+        - call_id_taken
+        - call_ended
+        - emergency_call
+        - confirm_needs_new_turn
+        - proposal_closed
+        - proposal_expired
+        - visitor_limit_reached
+        - daily_limit_reached
+        - too_many_searches
+        - internal_error
+        - demo_full
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string, description: 'English, for developers' }
+            details:
+              type: object
+              additionalProperties: false
+              description: >-
+                validation_failed has fields. slot_unavailable has reason and alternatives.
+                visitor_limit_reached and daily_limit_reached have resetsAt. Others have no details.
+              properties:
+                fields:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [path, problem]
+                    properties:
+                      path: { type: string, examples: ['hours.0.end'] }
+                      problem: { type: string }
+                reason: { $ref: '#/components/schemas/UnavailableReason' }
+                alternatives: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/Slot' } }
+                resetsAt: { $ref: '#/components/schemas/Instant' }
+
+    Session:
+      type: object
+      additionalProperties: false
+      required: [clinicId, role, clinicNameAr, clinicNameEn, now, expiresAt]
+      properties:
+        clinicId: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        clinicNameAr: { type: string }
+        clinicNameEn: { type: string }
+        now: { allOf: [{ $ref: '#/components/schemas/Instant' }], description: The API's clock. Use its date as today }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+
+    TimeRange:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      properties:
+        start: { $ref: '#/components/schemas/LocalTime' }
+        end: { $ref: '#/components/schemas/LocalTime' }
+    WeekdayRange:
+      type: object
+      additionalProperties: false
+      required: [weekday, start, end]
+      properties:
+        weekday: { $ref: '#/components/schemas/Weekday' }
+        start: { $ref: '#/components/schemas/LocalTime' }
+        end: { $ref: '#/components/schemas/LocalTime' }
+    Clinic:
+      type: object
+      additionalProperties: false
+      required: [nameAr, nameEn, addressAr, addressEn, phone]
+      properties:
+        nameAr: { $ref: '#/components/schemas/Label' }
+        nameEn: { $ref: '#/components/schemas/Label' }
+        addressAr: { $ref: '#/components/schemas/Label' }
+        addressEn: { $ref: '#/components/schemas/Label' }
+        phone: { $ref: '#/components/schemas/PhoneInput' }
+    Doctor:
+      type: object
+      additionalProperties: false
+      required: [id, nameAr, nameEn, specialty, appointmentMinutes, active]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nameAr: { type: string }
+        nameEn: { type: string }
+        specialty: { $ref: '#/components/schemas/SpecialtyCode' }
+        appointmentMinutes: { $ref: '#/components/schemas/AppointmentMinutes' }
+        active: { type: boolean }
+    DoctorWithHours:
+      type: object
+      additionalProperties: false
+      required: [doctor, hours]
+      properties:
+        doctor: { $ref: '#/components/schemas/Doctor' }
+        hours: { type: array, items: { $ref: '#/components/schemas/WeekdayRange' } }
+    Holiday:
+      type: object
+      additionalProperties: false
+      required: [date, nameAr, nameEn]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        nameAr: { $ref: '#/components/schemas/Label' }
+        nameEn: { $ref: '#/components/schemas/Label' }
+    Price:
+      type: object
+      additionalProperties: false
+      required: [nameAr, nameEn, priceEgp]
+      properties:
+        nameAr: { $ref: '#/components/schemas/Label' }
+        nameEn: { $ref: '#/components/schemas/Label' }
+        priceEgp: { type: integer, minimum: 0, maximum: 1000000 }
+    Insurer:
+      type: object
+      additionalProperties: false
+      required: [nameAr, nameEn]
+      properties:
+        nameAr: { $ref: '#/components/schemas/Label' }
+        nameEn: { $ref: '#/components/schemas/Label' }
+    Settings:
+      type: object
+      additionalProperties: false
+      required: [clinic, specialties, openingHours, doctors, holidays, prices, insurers]
+      properties:
+        clinic: { $ref: '#/components/schemas/Clinic' }
+        specialties:
+          type: array
+          description: The fixed list, all of it
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, nameAr, nameEn]
+            properties:
+              code: { $ref: '#/components/schemas/SpecialtyCode' }
+              nameAr: { type: string }
+              nameEn: { type: string }
+        openingHours:
+          type: array
+          description: Worked out from the hours of active doctors. Sorted by weekday, then start
+          items: { $ref: '#/components/schemas/WeekdayRange' }
+        doctors: { type: array, description: By position, items: { $ref: '#/components/schemas/DoctorWithHours' } }
+        holidays: { type: array, description: By date, items: { $ref: '#/components/schemas/Holiday' } }
+        prices: { type: array, items: { $ref: '#/components/schemas/Price' } }
+        insurers: { type: array, items: { $ref: '#/components/schemas/Insurer' } }
+
+    Slot:
+      type: object
+      additionalProperties: false
+      required: [doctorId, doctorNameAr, doctorNameEn, startsAt, endsAt, labelAr, labelEn]
+      properties:
+        doctorId: { $ref: '#/components/schemas/Id' }
+        doctorNameAr: { type: string }
+        doctorNameEn: { type: string }
+        startsAt: { $ref: '#/components/schemas/Instant' }
+        endsAt: { $ref: '#/components/schemas/Instant' }
+        labelAr: { type: string }
+        labelEn: { type: string }
+    Appointment:
+      type: object
+      additionalProperties: false
+      required: [id, doctorId, doctorNameAr, doctorNameEn, patientName, patientPhone, startsAt, endsAt, status, source]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        doctorNameAr: { type: string }
+        doctorNameEn: { type: string }
+        patientName: { type: string }
+        patientPhone: { $ref: '#/components/schemas/Phone' }
+        startsAt: { $ref: '#/components/schemas/Instant' }
+        endsAt: { $ref: '#/components/schemas/Instant' }
+        status: { type: string, enum: [booked, cancelled] }
+        source: { type: string, enum: [ai, dashboard, seed], description: Who created it }
+
+    TranscriptLine:
+      type: object
+      additionalProperties: false
+      required: [speaker, text, at, hearingMs, thinkingMs, speakingMs]
+      properties:
+        speaker: { type: string, enum: [caller, assistant] }
+        text: { type: string, minLength: 1, maxLength: 2000, description: The AI service cuts it to the limit and leaves out empty lines }
+        at: { $ref: '#/components/schemas/Instant' }
+        hearingMs: { type: [integer, 'null'], minimum: 0 }
+        thinkingMs: { type: [integer, 'null'], minimum: 0 }
+        speakingMs: { type: [integer, 'null'], minimum: 0 }
+    CallState: { type: string, enum: [in_progress, ended, lost] }
+    CallResult:
+      type: [string, 'null']
+      description: Worked out by the API. Null until the call has ended
+      enum: [booked, rescheduled, cancelled, answered, handed_over, emergency, abandoned, failed, null]
+    CallSummary:
+      type: object
+      additionalProperties: false
+      required: [id, startedAt, endedAt, durationSeconds, state, result, summary]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        startedAt: { $ref: '#/components/schemas/Instant' }
+        endedAt: { oneOf: [{ $ref: '#/components/schemas/Instant' }, { type: 'null' }] }
+        durationSeconds: { type: [integer, 'null'], description: Null until the call has ended }
+        state: { $ref: '#/components/schemas/CallState' }
+        result: { $ref: '#/components/schemas/CallResult' }
+        summary: { type: [string, 'null'] }
+    CallDetail:
+      type: object
+      additionalProperties: false
+      required: [call, transcript, callback, confirmations]
+      properties:
+        call: { $ref: '#/components/schemas/CallSummary' }
+        transcript: { type: array, items: { $ref: '#/components/schemas/TranscriptLine' } }
+        callback: { oneOf: [{ $ref: '#/components/schemas/Callback' }, { type: 'null' }] }
+        confirmations:
+          type: array
+          description: >-
+            The messages for the screen (FR-MSG-1), one for each appointment changed in the call. Empty
+            until the call has ended
+          items:
+            type: object
+            additionalProperties: false
+            required: [appointmentId, textAr, textEn]
+            properties:
+              appointmentId: { $ref: '#/components/schemas/Id' }
+              textAr: { type: string }
+              textEn: { type: string }
+    Callback:
+      type: object
+      additionalProperties: false
+      required: [id, callId, reason, name, phone, summary, status, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        callId: { $ref: '#/components/schemas/Id' }
+        reason: { $ref: '#/components/schemas/CallbackReason' }
+        name: { type: [string, 'null'] }
+        phone: { oneOf: [{ $ref: '#/components/schemas/Phone' }, { type: 'null' }] }
+        summary: { type: string }
+        status: { $ref: '#/components/schemas/CallbackStatus' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+
+    When:
+      type: object
+      additionalProperties: false
+      description: What the caller said about time. See section 6 of the architecture
+      required: [said, day, time]
+      properties:
+        said: { type: string, minLength: 1, maxLength: 200, description: 'The caller''s own words, for the logs. The AI service cuts them to the limit' }
+        day: { $ref: '#/components/schemas/DayWords' }
+        time: { $ref: '#/components/schemas/TimeWords' }
+    DayWords:
+      type: object
+      oneOf:
+        - { $ref: '#/components/schemas/DaySimple' }
+        - { $ref: '#/components/schemas/DayInDays' }
+        - { $ref: '#/components/schemas/DayInWeeks' }
+        - { $ref: '#/components/schemas/DayWeekday' }
+        - { $ref: '#/components/schemas/DayOfMonth' }
+        - { $ref: '#/components/schemas/DayExact' }
+    DaySimple:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties: { kind: { type: string, enum: [today, tomorrow, day_after_tomorrow, any] } }
+    DayInDays:
+      type: object
+      additionalProperties: false
+      required: [kind, count]
+      properties: { kind: { const: in_days }, count: { type: integer, minimum: 1, maximum: 60 } }
+    DayInWeeks:
+      type: object
+      additionalProperties: false
+      required: [kind, count]
+      properties: { kind: { const: in_weeks }, count: { type: integer, minimum: 1, maximum: 8 } }
+    DayWeekday:
+      type: object
+      additionalProperties: false
+      required: [kind, weekday, which]
+      properties:
+        kind: { const: weekday }
+        weekday: { $ref: '#/components/schemas/Weekday' }
+        which: { type: string, enum: [unspecified, this, next, after_next] }
+    DayOfMonth:
+      type: object
+      additionalProperties: false
+      description: A date that never exists, such as 31 April, gives `validation_failed`
+      required: [kind, day]
+      properties:
+        kind: { const: month_day }
+        day: { type: integer, minimum: 1, maximum: 31 }
+        month: { type: integer, minimum: 1, maximum: 12 }
+    DayExact:
+      type: object
+      additionalProperties: false
+      required: [kind, date]
+      properties: { kind: { const: exact_date }, date: { $ref: '#/components/schemas/LocalDate' } }
+    TimeWords:
+      type: object
+      oneOf:
+        - { $ref: '#/components/schemas/TimeAny' }
+        - { $ref: '#/components/schemas/TimeClock' }
+        - { $ref: '#/components/schemas/TimePrayer' }
+        - { $ref: '#/components/schemas/TimePeriod' }
+    TimeAny:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties: { kind: { const: any } }
+    TimeClock:
+      type: object
+      additionalProperties: false
+      description: minute and minutePhrase must not both be sent
+      required: [kind, hour, part, relation]
+      not: { required: [minute, minutePhrase] }
+      properties:
+        kind: { const: clock }
+        hour: { type: integer, minimum: 0, maximum: 23 }
+        minute: { type: integer, minimum: 0, maximum: 59 }
+        minutePhrase:
+          type: string
+          enum: [five, ten, quarter, third, half_less_five, half, half_plus_five, less_third, less_quarter, less_ten, less_five]
+        part: { type: string, enum: [unspecified, am, pm, dawn, morning, noon, afternoon, evening, night] }
+        relation: { $ref: '#/components/schemas/Relation' }
+    TimePrayer:
+      type: object
+      additionalProperties: false
+      required: [kind, prayer, relation]
+      properties:
+        kind: { const: prayer }
+        prayer: { type: string, enum: [fajr, dhuhr, asr, maghrib, isha] }
+        relation: { $ref: '#/components/schemas/Relation' }
+    TimePeriod:
+      type: object
+      additionalProperties: false
+      required: [kind, period]
+      properties:
+        kind: { const: period }
+        period: { type: string, enum: [morning, noon, afternoon, evening, night] }
+    Relation: { type: string, enum: [at, after, before] }
+
+    TimesAnswer:
+      type: object
+      oneOf:
+        - { $ref: '#/components/schemas/TimesFound' }
+        - { $ref: '#/components/schemas/TimesUnavailable' }
+        - { $ref: '#/components/schemas/TimesAmbiguous' }
+    TimesFound:
+      type: object
+      additionalProperties: false
+      required: [status, slots]
+      properties:
+        status: { type: string, enum: [available, options] }
+        slots: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/Slot' } }
+    TimesUnavailable:
+      type: object
+      additionalProperties: false
+      required: [status, reason, slots]
+      properties:
+        status: { const: unavailable }
+        reason: { $ref: '#/components/schemas/UnavailableReason' }
+        slots: { type: array, maxItems: 2, description: The closest free times, items: { $ref: '#/components/schemas/Slot' } }
+    TimesAmbiguous:
+      type: object
+      additionalProperties: false
+      required: [status, about, options]
+      properties:
+        status: { const: ambiguous }
+        about: { type: string, enum: [day, time] }
+        options:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [labelAr, labelEn, when]
+            properties:
+              labelAr: { type: string }
+              labelEn: { type: string }
+              when: { $ref: '#/components/schemas/When' }
+
+    ProposalInput:
+      type: object
+      oneOf:
+        - { $ref: '#/components/schemas/ProposeBook' }
+        - { $ref: '#/components/schemas/ProposeReschedule' }
+        - { $ref: '#/components/schemas/ProposeCancel' }
+    ProposeBook:
+      type: object
+      additionalProperties: false
+      required: [kind, callerTurn, doctorId, startsAt, patientName, patientPhone]
+      properties:
+        kind: { const: book }
+        callerTurn: { $ref: '#/components/schemas/CallerTurn' }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        startsAt: { $ref: '#/components/schemas/Instant' }
+        patientName: { $ref: '#/components/schemas/PersonName' }
+        patientPhone: { $ref: '#/components/schemas/PhoneInput' }
+    ProposeReschedule:
+      type: object
+      additionalProperties: false
+      description: The same doctor and time as now gives `same_slot`
+      required: [kind, callerTurn, appointmentId, doctorId, startsAt]
+      properties:
+        kind: { const: reschedule }
+        callerTurn: { $ref: '#/components/schemas/CallerTurn' }
+        appointmentId: { $ref: '#/components/schemas/Id' }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        startsAt: { $ref: '#/components/schemas/Instant' }
+    ProposeCancel:
+      type: object
+      additionalProperties: false
+      required: [kind, callerTurn, appointmentId]
+      properties:
+        kind: { const: cancel }
+        callerTurn: { $ref: '#/components/schemas/CallerTurn' }
+        appointmentId: { $ref: '#/components/schemas/Id' }

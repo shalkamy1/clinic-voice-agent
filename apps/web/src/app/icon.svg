@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A page of the appointment book: the column of times, the lines, and one entry. -->
+  <rect width="32" height="32" rx="4" fill="#1b1f22"/>
+  <path d="M4 4h24v24H4z" fill="#ffffff"/>
+  <path d="M20 4v24M4 12h24M4 20h24" stroke="#1b1f22" stroke-width="2"/>
+  <path d="M7 15h10v2H7z" fill="#1b1f22"/>
+</svg>
