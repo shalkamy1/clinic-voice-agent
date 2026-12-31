@@ -200,12 +200,12 @@ it('saves settings as the manager, and only shows them to the receptionist', () 
   cy.contains('button', 'زوّد دكتور').should('not.exist');
 });
 
-it('shows the command of the typed chat, empty lists and zero totals', () => {
-  cy.request('/api/v1/session').its('body.clinicId').then((id: string) => {
-    cy.contains('nav a', 'المكالمات').click();
-    cy.contains('code', `uv run python -m clinic_ai.chat --clinic-id ${id}`).should('be.visible');
-  });
+it('leads from the empty list to the patient page, and shows zero totals', () => {
+  cy.contains('nav a', 'المكالمات').click();
   cy.contains('مفيش مكالمات لسه').should('be.visible');
+  cy.contains('a', 'ابدأ واحدة من صفحة المريض').click();
+  cy.contains('button', 'اتصل بالصوت').should('be.visible');
+  cy.contains('button', 'اكتب رسالة').should('be.visible');
   cy.contains('nav a', 'الإجمالي').click();
   cy.get('tbody td').each((cell) => expect(cell.text()).to.equal('0'));
   cy.visit('/calls/not-a-call');

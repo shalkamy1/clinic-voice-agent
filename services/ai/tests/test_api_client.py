@@ -43,7 +43,7 @@ def test_config() -> None:
         {"AI_SERVICE_KEY": "x" * 32, "API_URL": "http://a/", "GOOGLE_API_KEY": "secret-value"}
     )
     assert config.api_url == "http://a"
-    assert config.gemini_model == "gemini-3.8-flash"
+    assert config.gemini_model == "gemini-3.1-flash-lite"
     assert "secret-value" not in repr(config)
     with pytest.raises(ConfigError):
         read_config({"AI_SERVICE_KEY": "short"})

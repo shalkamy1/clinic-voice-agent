@@ -3,6 +3,7 @@ import pytest
 from clinic_ai.rules import (
     ProposalKind,
     asks_for_person,
+    asks_to_confirm,
     find_mobile,
     is_emergency,
     language_of,
@@ -556,3 +557,20 @@ def test_language() -> None:
 def test_text_cleaning() -> None:
     assert clean(" a\x00b\u200f ") == "ab"
     assert normalize("إزّيك؟ الساعة ٥:٣٠!") == "ازيك الساعه 5:30"
+
+
+@pytest.mark.parametrize(
+    ("text", "asks"),
+    [
+        ("سعر الكشف 300 جنيه. تحب أكمل الحجز اللي جهزناه؟", True),
+        ("كشف د. منى بـ 300 جنيه. تحب نأكد الحجز؟", True),
+        ("العيادة في القاهرة. أرجع أأكد حجز حضرتك عند د. منى السيد؟", True),
+        ("Shall I book it for you?", True),
+        ("تحب تلغي الحجز؟", False),
+        ("تحب نغير الحجز لميعاد تاني؟", False),
+        ("تم الحجز. تحب تعرف العنوان؟", False),
+        ("أأكد لحضرتك إن العيادة فاتحة.", False),
+    ],
+)
+def test_our_own_question_about_the_waiting_details(text: str, asks: bool) -> None:
+    assert asks_to_confirm(text) is asks

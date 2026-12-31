@@ -12,7 +12,7 @@ from datetime import datetime
 from uuid import UUID
 
 from .api import ApiClient, ApiError, ApiUnavailable
-from .config import Config, ConfigError, load_env_file, read_config
+from .config import BACKUP_GEMINI_MODEL, Config, ConfigError, load_env_file, read_config
 from .conversation import Conversation
 from .model import Model
 from .phrases import START_ERRORS
@@ -20,6 +20,7 @@ from .receptionist import EndReason, Json, Receptionist
 from .textnorm import clean
 
 LEAVE = "/end"
+SPEAKER = "الاستقبال: "
 # Typing is slower than talking, so the silence here is longer than it will be by voice.
 SILENCE_SECONDS = 45.0
 SECOND_SILENCE_SECONDS = 25.0
@@ -146,7 +147,7 @@ async def _main(config: Config, clinic_id: UUID) -> int:
     from .gemini import GeminiModel  # the only place that picks a model library
 
     api = ApiClient(config.api_url, config.ai_service_key)
-    model = GeminiModel(config.google_api_key, config.gemini_model)
+    model = GeminiModel(config.google_api_key, config.gemini_model, BACKUP_GEMINI_MODEL)
     try:
         return await run_call(api, model, clinic_id, TerminalReader(), lambda text: print(text, flush=True))
     finally:

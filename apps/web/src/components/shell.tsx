@@ -12,6 +12,7 @@ import { StartButton } from './start-button';
 const PAGES = [
   { href: '/schedule', name: 'المواعيد' },
   { href: '/calls', name: 'المكالمات' },
+  { href: '/patient', name: 'المريض' },
   { href: '/totals', name: 'الإجمالي' },
   { href: '/settings', name: 'الإعدادات' },
 ];
@@ -70,7 +71,7 @@ function Header() {
                   <Link
                     href={href}
                     aria-current={here ? 'page' : undefined}
-                    className={`flex h-full items-center border-b-2 px-8 desk:px-12 ${
+                    className={`flex h-full items-center border-b-2 px-8 max-tablet:px-4 max-tablet:text-14 desk:px-12 ${
                       here ? 'border-ink font-medium' : 'border-transparent text-ink-2 hover:text-ink'
                     }`}
                   >

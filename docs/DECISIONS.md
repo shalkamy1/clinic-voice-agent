@@ -28,6 +28,9 @@ Choices made for stage 1, with the reason. Details are in `ARCHITECTURE.md`.
 | D-20 | A callback is saved even when the name, phone or summary is not usable | An emergency alert must not be lost because of a wrong phone number (R-3). The number as said goes in the summary |
 | D-21 | "12 in the evening" is midnight, and the API does not ask | That is what "12 مساءً" usually means. Noon is said with "الضهر" |
 | D-22 | "The soonest at 9" asks morning or evening if both fit on any of the 15 dates | FR-APT-3. Otherwise the same words would be asked about before 9 in the morning and guessed after it |
+| D-23 | Hearing, thinking and speaking are three separate steps | A model that hears and speaks by itself cannot be checked before it speaks. As text, every sentence passes the same checks as in the typed chat |
+| D-24 | `gemini-4-live` reads the sentences, not the text-to-speech model | Its first sound came after about 1 second, against 3.5 to 17 for `gemini-3.8-flash-lite-tts`. It could say something else, so what it said is compared with the text |
+| D-25 | The browser talks straight to the AI service on the owner's computer, without LiveKit | No new account and nothing to deploy. A public demo needs LiveKit or a server, and the country check |
 
 ## Open, for the owner
 
@@ -37,7 +40,7 @@ Choices made for stage 1, with the reason. Details are in `ARCHITECTURE.md`.
 4. **Matching a caller** needs the phone and at least the first name. That fits a demo. A real clinic needs something stronger.
 5. **Specialties** are a fixed list for dentistry. Another kind of clinic needs a code change.
 6. **Waiting list** (FR-APT-9, Could) is not built.
-7. **Country check** (NFR-10) comes with live calls. Until then the typed chat runs only on the owner's computer.
+7. **Country check** (NFR-10) comes with deployment. Until then calls run only on the owner's computer.
 8. **Situations with real Gemini on every change** (T-7, Must). GitHub runs every check that needs no key on each push. The situations with the real model are skipped there, because the free Gemini key has a small daily limit and does not belong on GitHub yet. Run them by hand until the owner decides.
-9. **Emergencies with real Gemini.** The word checks caught 82% of new emergency sentences on the first try, so the model must catch the rest. Run the emergency situations with a real key, and read every miss, before any caller uses this.
+9. **Emergencies with real Gemini.** The word checks caught 82% of new emergency sentences on the first try, so the model must catch the rest. On 31 December 2026 the real model caught 15 of 16 new ones and the last one got no answer (`QA_REPORT.md`). Try it with real callers and a dentist before any clinic uses this.
 10. **Bleeding gums.** `لثتي بتنزف` is an emergency today, and the same sentence in English is not. A dentist should decide.

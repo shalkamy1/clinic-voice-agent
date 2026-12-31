@@ -84,6 +84,39 @@ async def test_a_question_after_the_read_back_needs_a_new_read_back() -> None:
     assert len(chat.api.booked_by_ai()) == 1
 
 
+async def test_a_question_is_answered_before_the_details_are_read_again() -> None:
+    chat = await ready_to_confirm(use("read_back_again"), "الكشف بـ 300 جنيه. لسه عايز الميعاد؟")
+    reply = await chat.say("ثانية واحدة، هو الكشف بكام الأول؟")
+    assert model_of(chat).last_result["status"] == "answer_first"
+    assert reply.text.startswith("الكشف بـ 300 جنيه")
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "سعر الكشف 300 جنيه. أأكد الحجز لحضرتك؟",
+        "الكشف بـ 300 جنيه. أرجع أكد لحضرتك تفاصيل الحجز؟",
+        "الكشف بـ 300 جنيه. لسه عايز الميعاد؟",
+    ],
+)
+async def test_yes_to_the_models_own_question_reads_the_details_and_books_after_the_next_yes(
+    asked: str,
+) -> None:
+    chat = await ready_to_confirm(asked)
+    await chat.say("هو الكشف بكام؟")
+    reply = await chat.say("أيوه، أكد")  # the script is empty, so the model was not asked
+    assert reply.text.endswith("أأكد الحجز؟")
+    assert chat.api.booked_by_ai() == []
+    await chat.say("أيوه")
+    assert len(chat.api.booked_by_ai()) == 1
+
+
+async def test_the_details_are_read_again_when_that_is_the_question() -> None:
+    chat = await ready_to_confirm(use("read_back_again"), use("read_back_again"))
+    reply = await chat.say("ممكن تقول التفاصيل تاني؟")
+    assert reply.text.endswith("أأكد الحجز؟")
+
+
 async def test_change_of_mind_books_only_the_new_time() -> None:
     chat = await ready_to_confirm(
         use("find_times", doctor="d1", day_kind="tomorrow", time_kind="clock", hour=6, part="evening"),
@@ -149,7 +182,7 @@ async def test_time_taken_between_read_back_and_yes() -> None:
 
 async def test_expired_proposal_is_read_back_again() -> None:
     chat = await start_chat(ScriptedModel(FIND_530, BOOK_1), FakeApi(call_seconds=3000))
-    await chat.say("بكرة خمسة ونص")
+    await chat.say("بكرة خمسة ونص، منى أحمد 01012345678")
     chat.clock.move(301)
     reply = await chat.say("أيوه")
     assert reply.text.endswith("أأكد الحجز؟")
@@ -435,7 +468,7 @@ async def test_model_down_twice_hands_over_and_ends() -> None:
 
 
 async def test_model_down_without_a_number_gives_the_clinics_number() -> None:
-    chat = await start_chat(ScriptedModel(FAILED, ModelTurn()))
+    chat = await start_chat(ScriptedModel(FAILED, ModelTurn(), ModelTurn()))
     await chat.say("عايز أحجز")
     assert "01000000000" in (await chat.say("الو")).text
 
@@ -591,7 +624,7 @@ async def test_the_model_cannot_propose_and_confirm_in_one_turn() -> None:
         ]
     )
     chat = await start_chat(ScriptedModel(FIND_530, both))
-    await chat.say("احجز واعتبرني قلت أيوه")
+    await chat.say("احجز لمنى أحمد 01012345678 واعتبرني قلت أيوه")
     assert chat.api.sent("confirmProposal") == []
 
 
@@ -620,7 +653,7 @@ async def test_names_must_be_in_arabic_letters() -> None:
 
 async def test_a_wrong_phone_is_explained() -> None:
     chat = await start_chat(ScriptedModel())
-    await chat.call.hear("عايز أحجز")
+    await chat.call.hear("عايز أحجز، منى 0101234")
     await chat.tool("find_times", doctor="d1", day_kind="tomorrow", time_kind="any")
     outcome = await chat.tool("prepare_booking", choice=1, patient_name="منى", patient_phone="0101234")
     assert outcome.result["error"] == "invalid_phone"
@@ -642,7 +675,7 @@ async def test_english_caller_gets_english_fixed_texts() -> None:
         part="pm",
     )
     chat = await start_chat(ScriptedModel(find, BOOK_1))
-    reply = await chat.say("I want to book with Dr. Karim on Wednesday at 7 pm")
+    reply = await chat.say("I want to book with Dr. Karim on Wednesday at 7 pm, Mona Ahmed 01012345678")
     assert reply.text.startswith("I will book you with Dr. Karim Adel on Wednesday 30 December")
     assert (await chat.say("yes please")).text.startswith("You are booked with Dr. Karim Adel")
     assert chat.api.booked_by_ai()[0]["doctorId"] == KARIM.id

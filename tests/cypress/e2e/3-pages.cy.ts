@@ -9,7 +9,7 @@ for (const [name, width, height] of [['phone', 390, 844], ['small phone', 320, 6
     cy.screenshot(`schedule-${width}`, { capture: 'viewport', overwrite: true });
     cy.contains('button', 'ميعاد جديد').click();
     cy.checkPage();
-    for (const path of ['/calls', '/totals', '/settings?part=clinic', '/settings?part=doctors', '/settings?part=holidays', '/settings?part=prices']) {
+    for (const path of ['/calls', '/patient', '/totals', '/settings?part=clinic', '/settings?part=doctors', '/settings?part=holidays', '/settings?part=prices']) {
       cy.visit(path);
       cy.get('h1').should('be.visible');
       cy.checkPage();
@@ -32,11 +32,8 @@ it('asks for made-up names and says how long the copy lives, before anything is 
   cy.contains('footer', 'بتتقفل وتتمسح').should('be.visible');
   cy.contains('button', 'ميعاد جديد').click();
   cy.contains('dialog', 'اكتب اسم ورقم من خيالك').should('be.visible');
-  cy.visit('/calls');
-  cy.contains('جوجل ممكن').should('be.visible');
-  cy.request('/api/v1/session').its('body.clinicId').then((id: string) => {
-    cy.contains('code', `uv run python -m clinic_ai.chat --clinic-id ${id}`).should('be.visible');
-  });
+  cy.visit('/patient');
+  cy.contains('أسماء وأرقام من خيالك').should('contain', 'بيروحوا لجوجل').and('be.visible');
 });
 
 it('gives a second visitor another copy', () => {

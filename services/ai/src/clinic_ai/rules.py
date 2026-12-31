@@ -763,11 +763,67 @@ def read_answer(text: str, kind: ProposalKind) -> Answer:
     return "yes" if plain and not question and len(words) <= _MAX_YES_WORDS else "unclear"
 
 
+_CONFIRM = re.compile(
+    r"(?<!\w)(?:ا?اكد|تاكيد|ناكد|[نا]كمل|تفاصيل|\w*حجز\w*|لسه عايز\w*|confirm|book|booking|details)(?!\w)"
+)
+_SOMETHING_ELSE = re.compile(r"لغ[يا]|غير|ميعاد تاني|حجز تاني|cancel|change|another")
+
+
+def asks_to_confirm(text: str) -> bool:
+    """A question of ours about the details that wait for a yes. The dot of "د." does not end a sentence."""
+    question = (
+        normalize(re.split(r"(?<=\w\w)[.!]|\n", text.rstrip(" .!\n"))[-1]) if re.search(r"[؟?]", text) else ""
+    )
+    return bool(_CONFIRM.search(question)) and not _SOMETHING_ELSE.search(question)
+
+
 def says_present(text: str) -> bool:
     """An answer to "Are you still there?" and nothing more."""
     words = normalize(text).split()
     here = _YES | _PRESENT
     return any(w in here for w in words) and all(w in here or w in _FILLER for w in words)
+
+
+# --- What the caller really said, so that the model cannot add to it ---
+
+_CANCEL_WORDS = re.compile(
+    r"(?<!\w)\w{0,3}(?:لغي|لغو|لغا)\w*|كنسل\w*|cancel\w*|(?<!\w)(?:شيل|امسح)\w*"
+    r"|(?:مش|مو)\s+(?:هقدر|هعرف|قادر\w*|هاجي|جاي\w*|عايز\w*|عاوز\w*|محتاج\w*)|can'?t\s+(?:come|make)"
+)
+_NOT_A_NAME = set(
+    "المريض مريض المريضه مريضه المتصل متصل المتصله العميل عميل حضرتك الاسم اسم مجهول معروف".split()
+)
+_MY_NAME = re.compile(r"(?<!\w)[وف]?(?:اسمي|my\s+name\s+is)\s+(\w+)")
+
+
+def speaks_of_cancelling(text: str) -> bool:
+    return _CANCEL_WORDS.search(normalize(text)) is not None
+
+
+def name_was_said(name: str, said: list[str]) -> bool:
+    """Every word of the name is in the caller's messages. Names said in Latin letters cannot be compared."""
+    words = normalize(name).split()
+    if not words or any(word in _NOT_A_NAME for word in words):
+        return False
+    texts = [normalize(text) for text in said]
+    if any(re.search(r"[a-z]{2}", text) for text in texts):
+        return True
+    heard = "|".join(text.replace(" ", "") for text in texts)
+    return all(word in heard for word in words)
+
+
+def phone_was_said(phone: str, said: list[str]) -> bool:
+    """The number is in the caller's messages, also in parts. One said in words cannot be compared."""
+    if any(sum(w in _NUMBER_WORDS for w in normalize(text).split()) >= 4 for text in said):
+        return True
+    digits = re.sub(r"\D", "", latin_digits(phone)).lstrip("0").removeprefix("20").lstrip("0")
+    return bool(digits) and digits in re.sub(r"\D", "", latin_digits("".join(said)))
+
+
+def own_name(said: list[str]) -> str | None:
+    """The first name after "my name is", the last time the caller said it."""
+    found = [match[1] for text in said for match in _MY_NAME.finditer(normalize(text))]
+    return found[-1] if found else None
 
 
 # --- Phone numbers and language ---

@@ -2,9 +2,9 @@
 
 An AI receptionist for a made-up dental clinic in Egypt. It speaks Egyptian Arabic, books, moves and cancels appointments, answers questions about the clinic, and hands over to a person. The clinic's staff see everything on a dashboard.
 
-**What works now (stage 1):** the booking rules, the dashboard, and the receptionist as a typed chat in the terminal. The voice call, the recorded call and the reminders are not built yet.
+**What works now:** the booking rules, the dashboard, and a patient page where you call the receptionist by voice or type to it. It runs on your own computer. The recorded call, the reminders and phone numbers are not built yet.
 
-**What has not been tested:** the receptionist has never run with the real Gemini model, because there is no key yet. See `docs/QA_REPORT.md`, which also lists the open bugs.
+**What has not been tested:** real callers. The voice was only tried with computer-made voices, and the typing with the real Gemini: `docs/QA_REPORT.md` has the results, the mistakes it made and the open bugs.
 
 | Folder | What it is |
 | --- | --- |
@@ -53,7 +53,7 @@ To change the code of the website, use `npm run dev` in place of the last two co
 
 ### 3. The receptionist: third terminal
 
-This step needs a free Gemini key from [Google AI Studio](https://aistudio.google.com/apikey). Never turn on billing for its project. Google may use what you type, so type made-up names and numbers only.
+This step needs a free Gemini key from [Google AI Studio](https://aistudio.google.com/apikey). Never turn on billing for its project. Google may use what you say and type, and a person there may hear it, so use made-up names and numbers only.
 
 ```powershell
 cd services/ai
@@ -66,13 +66,13 @@ Open `services/ai/.env` and fill in two values:
 - `AI_SERVICE_KEY`: the same value as in `apps/api/.env`
 - `GOOGLE_API_KEY`: your key
 
-Then open the calls page of the website, `المكالمات`, copy the command there and run it in this terminal. It looks like this:
+Then start it and leave the terminal open:
 
 ```powershell
-uv run python -m clinic_ai.chat --clinic-id <the ID on the page>
+uv run python -m clinic_ai.voice_server
 ```
 
-Write in Arabic and end the call with `/end`. The call shows on the calls page, and a booking shows on the schedule without a refresh.
+It prints `Ready for calls from http://localhost:3100 on port 3102`. Open the website at exactly that address, go to the page `المريض`, and press `اتصل بالصوت` to speak or `اكتب رسالة` to type. The browser asks for the microphone the first time. Headphones help, so that the microphone does not hear the receptionist. If it does not hear you, choose another microphone from the list in the call: the page warns when no voice comes in. In a spoken call you can also type, for example a number that was misheard. The call shows on the calls page, and a booking shows on the schedule without a refresh.
 
 One visitor gets 2 calls a day, and everyone together 10. To try more, raise `CALLS_PER_VISITOR_PER_DAY` and `CALLS_PER_DAY` in `apps/api/.env` and start the API again.
 
@@ -82,6 +82,7 @@ One visitor gets 2 calls a day, and everyone together 10. To try more, raise `CA
 | --- | --- |
 | `AI_SERVICE_KEY must have at least 32 characters` | Make `services/ai/.env` and fill in the key, as in step 3 |
 | `GOOGLE_API_KEY is empty, so the chat cannot run` | The same, for the Gemini key |
+| The patient page says `خدمة المكالمات مش شغالة` | The program of step 3 is not running, or the website is open at another address than its `WEB_URL` |
 | The website says `مش عارفين نوصل للسيرفر` | The API is not running. Do step 1 |
 | Start again with an empty database | Stop the API, delete `apps/api/.pgdata`, and do step 1 |
 
@@ -106,7 +107,7 @@ It uses its own temporary database, never yours, and stops everything it started
 | `npm test -- --only=browser` | Cypress, in Chrome |
 | `npm test -- --timer` | Everything, and 10 more minutes to see the API delete an old copy by itself |
 
-Add `--skip-build` when nothing in `apps` has changed. With `GOOGLE_API_KEY` in `services/ai/.env`, the `ai` part also makes one real call to Gemini. That test has never been run.
+Add `--skip-build` when nothing in `apps` has changed. With `GOOGLE_API_KEY` in `services/ai/.env`, the `ai` part also makes one typed and one spoken call with the real Gemini.
 
 Each part alone:
 

@@ -167,7 +167,7 @@ async def test_a_taken_time_offers_the_two_closest(clinic: Clinic) -> None:
 
 async def test_ten_callers_say_yes_to_the_same_time_at_once(clinic: Clinic) -> None:
     chats = [await Chat.start(clinic, FIND_530, book(1, NAME, f"010123456{n:02d}")) for n in range(10)]
-    await asyncio.gather(*(chat.say("بكرة خمسة ونص") for chat in chats))
+    await asyncio.gather(*(chat.say(f"بكرة خمسة ونص، {NAME} 010123456{n:02d}") for n, chat in enumerate(chats)))
     said = [reply.text for reply in await asyncio.gather(*(chat.say("أيوه") for chat in chats))]
     assert sum(text.startswith("تم الحجز") for text in said) == 1
     refused = [text for text in said if "متسجلش" in text]
@@ -178,7 +178,7 @@ async def test_ten_callers_say_yes_to_the_same_time_at_once(clinic: Clinic) -> N
 
 async def test_staff_take_the_time_before_the_yes(clinic: Clinic) -> None:
     chat = await Chat.start(clinic, FIND_530, book(1))
-    await chat.say("بكرة خمسة ونص")
+    await chat.say(f"بكرة خمسة ونص، {NAME} {PHONE}")
     clinic.book(clinic.mona, cairo(TUE, "17:30"), "مريض تاني", "01000000099")
     reply = await chat.say("أيوه")
     assert "تم الحجز" not in reply.text
@@ -219,8 +219,12 @@ async def test_another_patients_appointment_is_never_told(clinic: Clinic) -> Non
         clinic, look[0], "مش لاقي ميعاد بالبيانات دي.", look[1], "مش لاقي ميعاد بالبيانات دي.",
         look[2], "مش لاقي ميعاد بالبيانات دي.", look[0],
     )  # fmt: skip
-    for _ in range(3):
-        await chat.say("شوف ميعاد تاني")
+    for name, phone in (
+        ("عبير علي", other["patientPhone"]),
+        (other["patientName"], "01099999999"),
+        ("عبير", other["patientPhone"]),
+    ):
+        await chat.say(f"شوف ميعاد {name} {phone}")
         assert chat.model.last_result["appointments"] == []
         assert "متقولش أنهي معلومة غلط" in chat.model.last_result["hint"]  # the same words each time
     reply = await chat.say("طب جرب تاني")

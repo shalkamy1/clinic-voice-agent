@@ -1,4 +1,4 @@
-"""The real Gemini model with the real API and database. NOT RUN: there is no GOOGLE_API_KEY.
+"""The real Gemini model with the real API and database. Skipped without GOOGLE_API_KEY.
 
 Put the key in services/ai/.env, then: npm test -- --only=ai
 """
@@ -9,7 +9,7 @@ import pytest
 from real import API_URL, KEY, Clinic, cairo
 
 from clinic_ai.api import ApiClient
-from clinic_ai.config import DEFAULT_GEMINI_MODEL, load_env_file
+from clinic_ai.config import BACKUP_GEMINI_MODEL, DEFAULT_GEMINI_MODEL, load_env_file
 from clinic_ai.conversation import Conversation
 from clinic_ai.receptionist import Receptionist
 
@@ -24,7 +24,8 @@ GOOGLE_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
 async def test_gemini_books_through_the_real_api(clinic: Clinic) -> None:
     from clinic_ai.gemini import GeminiModel
 
-    model = GeminiModel(GOOGLE_KEY, os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL)
+    first = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    model = GeminiModel(GOOGLE_KEY, first, BACKUP_GEMINI_MODEL)
     api = ApiClient(API_URL, KEY)
     conversation = Conversation(await Receptionist.start(api, clinic.id), model)
     conversation.open()

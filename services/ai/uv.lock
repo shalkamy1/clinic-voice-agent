@@ -171,6 +171,7 @@ dependencies = [
     { name = "google-genai" },
     { name = "httpx" },
     { name = "python-dotenv" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -191,6 +192,7 @@ requires-dist = [
     { name = "google-genai", specifier = ">=3.12,<4" },
     { name = "httpx", specifier = ">=0.29,<0.30" },
     { name = "python-dotenv", specifier = ">=1.1,<2" },
+    { name = "websockets", specifier = ">=15,<18" },
 ]
 
 [package.metadata.requires-dev]

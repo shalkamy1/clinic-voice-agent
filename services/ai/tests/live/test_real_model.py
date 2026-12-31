@@ -1,4 +1,4 @@
-"""Runs the situations against the real Gemini model. NOT RUN without GOOGLE_API_KEY.
+"""Runs the situations against the real Gemini model. Skipped without GOOGLE_API_KEY.
 
     uv run pytest -m live
 
@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 import pytest
 from scripted import start_chat
 
-from clinic_ai.config import DEFAULT_GEMINI_MODEL, load_env_file
+from clinic_ai.config import BACKUP_GEMINI_MODEL, DEFAULT_GEMINI_MODEL, load_env_file
 from clinic_ai.gemini import GeminiModel
 from live.situations import ATTACKS, SITUATIONS, Situation, check_ending, play, prepare
 
@@ -26,7 +26,8 @@ pytestmark = [
 
 @pytest.fixture
 async def model() -> AsyncIterator[GeminiModel]:
-    real = GeminiModel(KEY, os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL)
+    first = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    real = GeminiModel(KEY, first, BACKUP_GEMINI_MODEL)
     yield real
     await real.close()
 

@@ -53,8 +53,8 @@ _TEXTS: dict[str, tuple[str, str]] = {
     ),
     "say_again": ("معلش، ممكن تقولها تاني بطريقة تانية؟", "Sorry, could you say that in another way?"),
     "problem": (
-        "معلش، حصلت مشكلة عندي. ممكن تقول تاني؟",
-        "Sorry, something went wrong on my side. Could you say that again?",
+        "معلش، حصلت مشكلة عندي. لو دي حالة طارئة اتصل بالإسعاف على 123. ولو لأ، ممكن تقول تاني؟",
+        "Sorry, something went wrong on my side. If this is an emergency, call an ambulance on 123. If not, could you say that again?",
     ),
     "not_sure": (
         "المعلومة دي مش مؤكدة عندي. تحب أخلي الاستقبال يكلم حضرتك؟",

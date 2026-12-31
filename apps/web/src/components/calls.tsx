@@ -1,54 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
 import { api } from '@/api/client';
 import type { CallSummary } from '@/api/types';
 import { callbackStatusWords, callOutcome, clock, duration, instantLabel, reasonWords } from '@/lib/words';
 import { timeOf } from '@/lib/time';
-import { useDashboard, useData } from './dashboard';
+import { useData } from './dashboard';
 import { PhoneNumber } from './phone-number';
-
-function ChatCommand() {
-  const { session } = useDashboard();
-  const command = `uv run python -m clinic_ai.chat --clinic-id ${session.clinicId}`;
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied('yes');
-    } catch {
-      setCopied('no');
-    }
-  };
-  return (
-    <section aria-labelledby="chat" className="box mb-24 p-16">
-      <h2 id="chat" className="text-21">
-        كلّم موظف الاستقبال الآلي بالكتابة
-      </h2>
-      <p className="mt-4 mb-12 max-w-text text-ink-2">
-        المكالمة بالصوت لسه ما اتعملتش. لحد وقتها، شغّل الأمر ده في الترمنال جوه فولدر{' '}
-        <bdi dir="ltr">services/ai</bdi>، والمكالمة هتظهر تحت أول ما تبدأ. اكتب أسماء وأرقام من خيالك، لأن جوجل ممكن
-        تستخدم الكلام المكتوب في تحسين خدماتها.
-      </p>
-      <div className="flex flex-wrap items-center gap-12">
-        <code
-          dir="ltr"
-          className="block min-w-0 rounded-field border border-line bg-raised px-12 py-8 text-start font-ui text-14 [overflow-wrap:anywhere]"
-        >
-          {command}
-        </code>
-        <button type="button" className="button button-plain" onClick={() => void copy()}>
-          انسخ الأمر
-        </button>
-        <span role="status" className="text-14 text-ok">
-          {copied === 'yes' && 'اتنسخ.'}
-          {copied === 'no' && 'المتصفح منع النسخ. علّم على الأمر وانسخه بإيدك.'}
-        </span>
-      </div>
-    </section>
-  );
-}
 
 function Outcome({ call }: { call: CallSummary }) {
   const urgent = call.result === 'emergency';
@@ -60,13 +18,17 @@ export function CallsPage() {
   return (
     <>
       <h1 className="mb-20 text-30">المكالمات</h1>
-      <ChatCommand />
       {!data ? (
         <p role="status" className="box p-16 text-ink-2">
           {error ? 'مش عارفين نجيب المكالمات. بنحاول تاني كل 3 ثواني.' : 'بنجيب المكالمات'}
         </p>
       ) : data.length === 0 ? (
-        <p className="box p-16 text-ink-2">مفيش مكالمات لسه. ابدأ واحدة بالأمر اللي فوق.</p>
+        <p className="box px-16 py-8 text-ink-2">
+          مفيش مكالمات لسه.{' '}
+          <Link href="/patient" className="link">
+            ابدأ واحدة من صفحة المريض
+          </Link>
+        </p>
       ) : (
         <ul className="box overflow-clip" aria-label="المكالمات">
           {data.map((call) => (

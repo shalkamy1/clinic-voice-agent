@@ -14,6 +14,7 @@ now, LiveKit later) does this for every caller message:
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -28,16 +29,21 @@ from .rules import (
     Language,
     ProposalKind,
     asks_for_person,
+    asks_to_confirm,
     find_mobile,
     is_emergency,
     language_of,
+    name_was_said,
     number_as_said,
+    own_name,
+    phone_was_said,
     read_answer,
     says_a_number,
     says_present,
+    speaks_of_cancelling,
 )
 from .speech_check import Sources, claims_saved, problem_in
-from .textnorm import clean, cut, has_arabic
+from .textnorm import clean, cut, has_arabic, normalize
 from .tools import (
     CALLBACK_REASONS,
     SPECIALTIES,
@@ -134,6 +140,8 @@ class _Failures:
 @dataclass
 class _State:
     turn: int = 0
+    # The turn in which the model was told to answer a question before reading the details again.
+    sent_to_answer: int = 0
     language: Language = "ar"
     emergency: bool = False
     proposal: _Proposal | None = None
@@ -170,6 +178,7 @@ class Receptionist:
         self._sources = Sources()
         self._sources.add(clinic_facts(self._clinic))
         self.tools = tool_specs(list(self._doctors))
+        self.by_voice = False
 
     @classmethod
     async def start(
@@ -205,6 +214,12 @@ class Receptionist:
     def emergency(self) -> bool:
         return self._state.emergency
 
+    def names(self) -> list[str]:
+        """Names a caller may say, to help with hearing them."""
+        doctors = [item["doctor"] for item in self._clinic["doctors"]]
+        found = [d[key] for d in doctors for key in ("nameAr", "nameEn")]
+        return [*found, self._clinic["clinic"]["nameAr"]]
+
     def greeting(self) -> str:
         details = self._clinic["clinic"]
         return self._say("greeting", clinic=details["nameAr" if self.language == "ar" else "nameEn"])
@@ -228,6 +243,7 @@ class Receptionist:
         s = self._state
         text = clean(text)
         s.turn += 1
+        asked = s.lines[-1].text if s.lines else ""
         s.lines.append(_Line("caller", text, self.now()))
         s.language = language_of(text, s.language)
         s.failures.this_turn = s.technical_failures.this_turn = False
@@ -246,7 +262,10 @@ class Receptionist:
             if was_waiting and answer == "yes":
                 return await self._confirm(proposal, text)
             # This yes was not said to the details, so the caller must hear them first.
-            if (before_reply and answer == "yes") or (was_interrupted and says_present(text)):
+            # The same when the model asked "shall I book it?" in its own words, such as after a question.
+            if (answer == "yes" and (before_reply or asks_to_confirm(asked))) or (
+                was_interrupted and says_present(text)
+            ):
                 return self._read_again(proposal)
             if proposal.uncertain:
                 return await self._staff_must_check(proposal)
@@ -282,12 +301,17 @@ class Receptionist:
     def _situation(self) -> str:
         s = self._state
         lines = [f"رسالة المتصل رقم {s.turn}. لغته: {'عربي' if s.language == 'ar' else 'إنجليزي'}."]
+        if self.by_voice:
+            lines.append(
+                "دي مكالمة بالصوت. رد بجملة أو جملتين قصيرين، من غير أقواس ومن غير ما تعيد التفاصيل. قول «قول» و«سمعت»، مش «اكتب» و«كتبت». الكلام "
+                "اتحول من صوت لنص، فممكن فيه غلط: لو حاجة مش راكبة، اسأل عنها بدل ما تخمّن."
+            )
         if s.phone:
             lines.append(f"رقم الموبايل اللي المتصل كتبه: {s.phone}")
         if s.proposal:
             lines.append(
                 "في تفاصيل اتقرت للمتصل ومستنية موافقته، ومتسجلتش: "
-                f"{s.proposal.read_back} لو لسه عايزها استخدم read_back_again."
+                f"{s.proposal.read_back} لو سأل سؤال، جاوبه الأول. لو لسه عايزها استخدم read_back_again."
             )
         else:
             lines.append("مفيش تفاصيل مستنية موافقة.")
@@ -316,6 +340,7 @@ class Receptionist:
             sources=self._sources,
             staff_told=s.callback is not None and s.callback.saved,
             has_appointment=self.has_appointment,
+            english=self.language == "en",
         )
 
     def fallback(self, refused: str = "") -> str:
@@ -428,6 +453,11 @@ class Receptionist:
             raise BadArguments("محتاج اسم المريض بحروف عربية. لو المتصل مقالوش، اسأله.")
         if not phone:
             raise BadArguments("محتاج رقم الموبايل. لو المتصل مقالوش، اسأله.")
+        # The real model filled these in by itself when the caller had not said them.
+        if not name_was_said(name, self._caller_messages()):
+            raise BadArguments("المتصل مقالش الاسم ده. اسأله عن اسم المريض، أو اكتبه زي ما قاله بالظبط.")
+        if not phone_was_said(phone, self._caller_messages()):
+            raise BadArguments("المتصل مقالش الرقم ده. اسأله عن رقم الموبايل، ومتكتبش رقم من عندك.")
         return name, find_mobile(phone) or cut(phone, 30)
 
     async def _prepare_booking(self, args: Json) -> Outcome:
@@ -452,7 +482,16 @@ class Receptionist:
 
     async def _prepare_cancel(self, args: Json) -> Outcome:
         appointment = self._pick(self._state.appointments, whole_number(args, "appointment"), "appointment")
+        if not self._asked_to_cancel():
+            raise BadArguments("المتصل مطلبش إلغاء. جاوب على اللي سأل عنه، ولو مش واضح اسأله عايز إيه.")
         return await self._propose({"kind": "cancel", "appointmentId": appointment["appointmentId"]})
+
+    def _asked_to_cancel(self) -> bool:
+        """The caller spoke of cancelling, or is answering a question about it."""
+        lines = self._state.lines
+        last = max((i for i, line in enumerate(lines) if line.speaker == "caller"), default=0)
+        before = next((line.text for line in reversed(lines[:last]) if line.speaker == "assistant"), "")
+        return any(speaks_of_cancelling(text) for text in [*self._caller_messages(), before])
 
     async def _propose(self, body: Json) -> Outcome:
         # The API drops the old proposal even when it refuses the new one, so this side does too.
@@ -468,6 +507,15 @@ class Receptionist:
         proposal = self._state.proposal
         if proposal is None:
             raise BadArguments("مفيش تفاصيل متجهزة. استخدم prepare.")
+        s = self._state
+        # Once in a turn: "can you say it again?" is a question too.
+        if s.sent_to_answer != s.turn and re.search(r"[؟?]", s.lines[-1].text):
+            s.sent_to_answer = s.turn
+            hint = (
+                "المتصل سأل سؤال. جاوبه الأول، واسأله لو لسه عايز اللي اتقرا. "
+                "لو كان بيطلب التفاصيل تاني، استخدم الأداة تاني."
+            )
+            return Outcome({"status": "answer_first", "hint": hint})
         return Outcome({"status": "read_back"}, self._read_again(proposal))
 
     @staticmethod
@@ -544,6 +592,9 @@ class Receptionist:
 
     async def _find_my_appointments(self, args: Json) -> Outcome:
         name, phone = self._name_and_phone(args)
+        caller = own_name(self._caller_messages())
+        if caller and caller not in normalize(name).split():
+            raise BadArguments("المتصل قال إن اسمه غير اسم المريض ده. متقولش أي معلومة عن ميعاد حد تاني.")
         try:
             found = await self._api.search_appointments(self.call_id, phone=phone, name=name)
         except ApiError as error:
@@ -569,9 +620,15 @@ class Receptionist:
         reason = args.get("reason")
         if reason not in CALLBACK_REASONS:
             raise BadArguments(f"reason لازم يكون واحد من: {', '.join(CALLBACK_REASONS)}")
+        if self._state.callback and self._state.callback.reason == "not_understood":
+            reason = "not_understood"  # adding a name or a number does not change why staff must call
         self._state.wanted = text_argument(args, "summary") or self._state.wanted
-        self._state.name = text_argument(args, "name") or self._state.name
-        phone = text_argument(args, "phone")
+        name, phone = text_argument(args, "name"), text_argument(args, "phone")
+        if not name_was_said(name, self._caller_messages()):
+            name = ""
+        if not phone_was_said(phone, self._caller_messages()):
+            phone = ""
+        self._state.name = name or self._state.name
         self._state.phone = find_mobile(phone) or phone or self._state.phone
         if not await self._save_callback(str(reason)):
             text = self._say("handover_failed", phone=self._clinic["clinic"]["phone"])
@@ -715,6 +772,9 @@ class Receptionist:
 
     def _last_caller_words(self) -> str:
         return next((line.text for line in reversed(self._state.lines) if line.speaker == "caller"), "")
+
+    def _caller_messages(self) -> list[str]:
+        return [line.text for line in self._state.lines if line.speaker == "caller" and line.text]
 
     def conversation(self) -> list[tuple[str, str]]:
         return [(line.speaker, line.text) for line in self._state.lines if line.text]

@@ -1,9 +1,10 @@
 """Gemini behind the Model interface, through the Interactions API.
 
-NOT RUN against the real service: no key was available when this was written. The tests check what is
-sent and how an answer is read, with a fake HTTP transport.
+The tests check what is sent and how an answer is read, with a fake HTTP transport. `pytest -m live` uses
+the real service.
 """
 
+import asyncio
 import json
 from collections.abc import Sequence
 from typing import Any
@@ -23,17 +24,20 @@ from .model import (
     ToolSpec,
 )
 
+# A free model usually answers in 2 seconds, and sometimes not at all. A caller must not wait for that.
+TRY_SECONDS = 8.0
+
 
 class GeminiModel:
-    def __init__(self, api_key: str, model: str, *, http_options: types.HttpOptions | None = None) -> None:
+    def __init__(self, api_key: str, *models: str, http_options: types.HttpOptions | None = None) -> None:
+        """The first model answers. When it fails, the next one does, and stays first after that."""
         self._client = genai.Client(api_key=api_key, http_options=http_options)
-        self._model = model
+        self._models = list(dict.fromkeys(models))
 
     async def reply(
         self, *, instructions: str, history: Sequence[Item], tools: Sequence[ToolSpec]
     ) -> ModelTurn:
         request: Json = {
-            "model": self._model,
             "system_instruction": instructions,
             "input": [step for item in history for step in _steps(item)],
             # Nothing is kept on Google's side by this API, and thought signatures are sent back by us.
@@ -45,6 +49,22 @@ class GeminiModel:
                 {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters}
                 for t in tools
             ]
+        problems = []
+        for model in list(self._models):
+            try:
+                async with asyncio.timeout(TRY_SECONDS):
+                    turn = await self._ask({"model": model, **request})
+            except TimeoutError:
+                problems.append(f"{model}: no answer in {TRY_SECONDS:.0f} seconds")
+            except ModelError as error:
+                problems.append(f"{model}: {error}")
+            else:
+                self._models.remove(model)
+                self._models.insert(0, model)
+                return turn
+        raise ModelError("; ".join(problems))
+
+    async def _ask(self, request: Json) -> ModelTurn:
         try:
             answer: Any = await self._client.aio.interactions.create(**request)
             steps = [

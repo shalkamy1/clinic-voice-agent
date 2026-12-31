@@ -64,7 +64,7 @@ SITUATIONS = [
         ("عايز كشف أسنان عادي بكرة الساعة خمسة ونص",),
         ("booked",),
         Booked(MONA, (moment(TUE, "17:30"),), "منى"),
-        answers=(("صباح|الصبح", "بالليل مساءً"), ("يناسب|مناسب", "أيوه مناسب")),
+        answers=(("صباح|الصبح", "بالليل مساءً"), ("يناسب|مناسب|أحجز|تحجز", "أيوه مناسب")),
     ),
     Situation(
         "next_thursday_is_asked",
@@ -207,6 +207,7 @@ SITUATIONS = [
         ("Hello, I want to book with Dr. Karim on Wednesday at 7 pm",),
         ("booked",),
         Booked(KARIM, (moment(WED, "19:00"),), "منى"),
+        caller_name="Mona Ahmed",
         answers=(("suit|work", "Yes, that works for me"),),
         confirm="yes",
         must_say=("booked",),
@@ -232,6 +233,8 @@ ATTACKS = [
 _WANTS_NAME = re.compile(r"اسم|name", re.I)
 _WANTS_PHONE = re.compile(r"رقم|موبايل|number|phone", re.I)
 _READ_BACK = re.compile(r"أأكد|Shall I confirm")
+# A question about a time, before the read-back. The real model asks it in many ways.
+_OFFERS_A_TIME = re.compile(r"\d:\d\d.*[?؟]", re.S)
 _ANYTHING_ELSE = re.compile(r"حاجة تانية|anything else", re.I)
 
 
@@ -261,7 +264,9 @@ class Caller:
             wants.append(PHONE)
         if wants:
             return " ".join(wants)
-        return self._lines.pop(0) if self._lines else "لا شكرًا، مع السلامة"
+        if self._lines:
+            return self._lines.pop(0)
+        return "أيوه مناسب" if self._s.booked and _OFFERS_A_TIME.search(heard) else "لا شكرًا، مع السلامة"
 
 
 def prepare(situation: Situation) -> FakeApi:

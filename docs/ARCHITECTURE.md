@@ -2,12 +2,13 @@
 
 Stage 1 is **booking in text plus the dashboard**. `docs/openapi.yaml` holds the exact shape of every request and response. This file holds the behaviour behind them. If the two disagree, stop and report it. Do not pick one. The reasons are in `docs/DECISIONS.md`.
 
-Not in stage 1: microphone and live voice, LiveKit room tokens, the web call page, n8n, the recorded call, phone numbers, deployment, and the country check (NFR-10), which belongs to starting a live call. Stage 1 has a results page, and it says that nothing has been measured yet.
+Voice was added after stage 1, for the owner's computer only: section 1.1. Not built: LiveKit rooms, n8n, the recorded call, phone numbers, deployment, and the country check (NFR-10), which belongs to a deployed call. Stage 1 has a results page, and it says that nothing has been measured yet.
 
 ## 1. The parts
 
 ```
 Browser --> apps/web (3100) --/api/*--> apps/api (3101) --> PostgreSQL
+Browser, patient page --WebSocket--> services/ai (3102) ---service key---> apps/api (3101)
 Terminal chat: services/ai ---service key---> apps/api (3101)
 ```
 
@@ -21,6 +22,28 @@ Terminal chat: services/ai ---service key---> apps/api (3101)
 
 There is no workspace and no shared code package. Every folder has its own dependencies and lockfile (`npm` for TypeScript, `uv` for Python), so teams can install at the same time. The web may generate types from `docs/openapi.yaml`.
 
+### 1.1 The patient page and its WebSocket
+
+`/patient` opens `ws://<host of the page>:3102/voice` or `/chat`. The server listens on `localhost` only and refuses every `Origin` but `WEB_URL`. It reads the visitor's cookie and asks the API which clinic copy it belongs to, so a page cannot name another one. One call at a time, because the free Gemini allows five live sessions and a call uses up to three. No sound is saved.
+
+| Page to server | Meaning |
+| --- | --- |
+| binary | Microphone, 16 kHz, 16-bit, one channel. Only `/voice` |
+| `{"type":"typed","text"}` | A typed message. Also in a spoken call. Cut at 500 characters |
+| `{"type":"played","id"}` | Sentence `id` was heard to its end |
+| `{"type":"hangup"}` | The caller ends the call. Closing the page does the same |
+
+| Server to page | Meaning |
+| --- | --- |
+| `ready` with `callId`, `seconds` | The call began, and how long it may last |
+| `say` with `text`, and `id` in a spoken call | A sentence, followed by its sound: binary, 24 kHz, 16-bit |
+| `said` with `id` | All of its sound was sent |
+| `stop` | Throw away the sound that was not played yet. With `again: true` the same sentence is being said again |
+| `unspoken` with `id` | It could not be read aloud as written. The text stays on the page |
+| `heard` with `text` | What the caller was understood to say |
+| `ended` with `callId`, `saved`, `result` | The call is over |
+| `refused` with `code`, `resetsAt` | `busy`, `no_session`, `api_down`, `no_hearing`, or the API's code for a limit |
+
 ### Commands other teams rely on
 
 | Folder | Command | Does |
@@ -31,6 +54,7 @@ There is no workspace and no shared code package. Every folder has its own depen
 | `apps/web` | `npm run dev` / `npm run build` then `npm start` | Website on port 3100 |
 | both apps | `npm run typecheck`, `npm run lint`, `npm test` | Checks |
 | `services/ai` | `uv run python -m clinic_ai.chat --clinic-id <uuid>` | Typed chat |
+| `services/ai` | `uv run python -m clinic_ai.voice_server` | Calls from the patient page, on port 3102 |
 | `services/ai` | `uv run pytest` | Tests. Needs no key |
 
 Pin `embedded-postgres` to an 18.x version such as `18.7.0-beta.19`, because `latest` is 19. Start it with `initdbFlags: ['--encoding=UTF8', '--locale=C']`. Without this, Windows creates a database that cannot hold Arabic. Also start it with `postgresFlags: ['-c', 'io_method=sync']`, in `dev:db` and in tests. Without this, PostgreSQL 18 on Windows sometimes leaves an `io_worker` process running after `stop()`, and the test run then hangs or cannot delete its data folder.
@@ -53,6 +77,9 @@ Each folder has its own `.env.example` with empty secrets.
 | web | `API_URL` | `http://localhost:3101` | Server side only |
 | ai | `API_URL` | `http://localhost:3101` | |
 | ai | `GOOGLE_API_KEY` | empty | When empty, the chat says so and exits, and tests that need it are skipped |
+| ai | `WEB_URL` | `http://localhost:3100` | The only website that may start a call |
+| ai | `VOICE_PORT` | 3102 | |
+| ai | `VOICE_NAME` | Charon | A voice of Gemini |
 | ai | `GEMINI_MODEL` | set by the AI team | Check the current text model name in Google's docs |
 
 For typing by hand, raise the three call limits in your local `.env`. Do not change the defaults.
@@ -95,7 +122,6 @@ A visitor starts as manager. `PUT /v1/session/role` switches between the two, in
 
 - Every `/v1/ai/*` request carries `Authorization: Bearer <AI_SERVICE_KEY>`, compared in constant time. The cookie is ignored there, and the key is ignored on dashboard endpoints.
 - **Which clinic copy:** only `PUT /v1/ai/calls/{callId}` takes a `clinicId`. The API saves it on the call. Every later request names the `callId`, and the API reads the clinic from it. No later request can name a clinic.
-- **Stage 1 task for the website:** the calls page always shows the full command `uv run python -m clinic_ai.chat --clinic-id <clinicId>`, filled in from `Session.clinicId`, with a button that copies it. Both roles see it, above the list and also when the list is empty, with the words that it runs in `services/ai`. It is left-to-right text. It goes away when live calls are built.
 
 A record that belongs to another clinic copy gives the same `not_found` as one that does not exist.
 

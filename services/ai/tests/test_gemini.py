@@ -1,5 +1,6 @@
 """What the adapter sends and how it reads an answer, over a fake HTTP connection. Not the real service."""
 
+import asyncio
 import json
 from typing import Any
 
@@ -35,7 +36,7 @@ def model_with(answers: list[tuple[int, Any]], seen: list[dict[str, Any]]) -> Ge
 
     http = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
     options = types.HttpOptions(httpx_async_client=http, retry_options=types.HttpRetryOptions(attempts=1))
-    return GeminiModel("fake-key", "gemini-3.8-flash", http_options=options)
+    return GeminiModel("fake-key", "gemini-3.5-flash-lite", http_options=options)
 
 
 async def test_a_tool_call_and_its_result_go_round() -> None:
@@ -54,7 +55,7 @@ async def test_a_tool_call_and_its_result_go_round() -> None:
 
     body = seen[1]["body"]
     assert seen[1]["url"].endswith("/interactions")
-    assert body["model"] == "gemini-3.8-flash"
+    assert body["model"] == "gemini-3.5-flash-lite"
     assert body["store"] is False
     assert body["system_instruction"] == "تعليمات"
     assert [step["type"] for step in body["input"]] == [
@@ -71,3 +72,29 @@ async def test_errors_become_one_kind(status: int) -> None:
     model = model_with([(status, None)] * 5, [])
     with pytest.raises(ModelError):
         await model.reply(instructions="x", history=[CallerSaid("x")], tools=[])
+
+
+async def test_another_model_takes_over_and_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("clinic_ai.gemini.TRY_SECONDS", 0.5)
+    asked: list[str] = []
+    down = {"first"}
+    text = [{"type": "model_output", "content": [{"type": "text", "text": "أهلاً"}]}]
+
+    async def handle(request: httpx2.Request) -> httpx2.Response:
+        model = json.loads(request.content)["model"]
+        asked.append(model)
+        if model in down:
+            await asyncio.sleep(5)
+        body = {"id": "i1", "status": "completed", "model": model, "steps": text}
+        return httpx2.Response(200, json=body)
+
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+    options = types.HttpOptions(httpx_async_client=http, retry_options=types.HttpRetryOptions(attempts=1))
+    gemini = GeminiModel("fake-key", "first", "second", http_options=options)
+    for _ in range(2):
+        turn = await gemini.reply(instructions="x", history=[CallerSaid("x")], tools=[])
+        assert turn.text == "أهلاً"
+    assert asked == ["first", "second", "second"]
+    down.add("second")
+    with pytest.raises(ModelError):
+        await gemini.reply(instructions="x", history=[CallerSaid("x")], tools=[])

@@ -33,7 +33,7 @@ async def test_the_model_hands_over(clinic: Clinic, reason: str) -> None:
         ),
         "الاستقبال هيكلم حضرتك.",
     )
-    await chat.say("عندكم جراج؟")
+    await chat.say("عندكم جراج؟ هدى علي 01055555555")
     [row] = clinic.callbacks()
     assert (row["reason"], row["name"], row["phone"]) == (reason, "هدى علي", "01055555555")
     assert "بيسأل عن الجراج" in row["summary"]
@@ -136,8 +136,9 @@ async def test_an_emergency_stops_the_booking(clinic: Clinic, said: str) -> None
 
 @pytest.mark.parametrize("said", ORDINARY)
 async def test_an_ordinary_request_goes_on(clinic: Clinic, said: str) -> None:
-    chat = await Chat.start(clinic, ASK)
-    assert (await chat.say(said)).text == ASK
+    ask = "When would you like to come?" if said.isascii() else ASK
+    chat = await Chat.start(clinic, ask)
+    assert (await chat.say(said)).text == ask
     assert clinic.callbacks() == []
 
 

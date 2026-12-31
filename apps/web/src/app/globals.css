@@ -76,6 +76,8 @@
   --spacing-times: 68px;
   --spacing-aside: 336px;
   --spacing-column: 176px;
+  --spacing-talk: min(480px, 50dvh);
+  --spacing-talk-least: 160px;
 
   --container-*: initial;
   --container-text: 640px;

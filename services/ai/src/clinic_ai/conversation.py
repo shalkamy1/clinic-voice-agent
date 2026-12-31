@@ -21,7 +21,7 @@ class Conversation:
         self.call = call
         self._model = model
         self._history: list[Item] = []
-        self._on_progress = on_progress
+        self.on_progress = on_progress
 
     def open(self) -> str:
         text = self.call.greeting()
@@ -80,7 +80,10 @@ class Conversation:
                     return reply
                 continue
             if not turn.text:
-                return await self.call.model_failed()
+                if correction is not None:
+                    return await self.call.model_failed()
+                correction = "ردك كان فاضي."
+                continue
             problem = self.call.check_speech(turn.text)
             if problem is None:
                 return Reply(turn.text)
@@ -92,7 +95,7 @@ class Conversation:
     def _say_meanwhile(self) -> None:
         text = phrase("checking", self.call.language)
         self.call.spoken(text)
-        self._on_progress(text)
+        self.on_progress(text)
 
     async def _run(self, calls: list[ToolCall]) -> Reply | None:
         """Run the tools in order. After one that replies to the caller, the rest are not run."""

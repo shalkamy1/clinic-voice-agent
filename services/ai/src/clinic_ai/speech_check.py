@@ -370,13 +370,33 @@ def _names_an_appointment(text: str) -> bool:
     return False
 
 
-def problem_in(text: str, *, sources: Sources, staff_told: bool, has_appointment: bool) -> str | None:
+# The model's notes to itself, which the real one sometimes wrote before the answer.
+_THOUGHTS = re.compile(r"(?<!\w)[وفبل]?(?:ل|ال)متصل(?!\w)|(?<!\w)the\s+caller(?!\w)|(?<!\w)(?:ال)?اداه(?!\w)")
+# Telling the caller that a symptom is nothing is medical advice.
+_REASSURES = re.compile(
+    r"(?<!\w)(?:ده|دي|شيء|امر|حاجه)\s+(?:\w+\s+)?(?:طبيعي\w*|بسيطه)(?!\w)|(?:that's|is)\s+normal(?!\w)"
+)
+
+
+def _mostly_arabic(text: str) -> bool:
+    return len(re.findall(r"[\u0621-\u064A]", text)) > len(re.findall(r"[A-Za-z]", text))
+
+
+def problem_in(
+    text: str, *, sources: Sources, staff_told: bool, has_appointment: bool, english: bool = False
+) -> str | None:
     """Why this sentence must not be said, in words the model can act on, or None.
 
     A claim that something was saved is refused even after a real booking in the same call, because it may
     be about another one. Only the code says that something was saved.
     """
     norm = normalize(text)
+    if _THOUGHTS.search(norm) or re.search(r"[a-z]+_[a-z]+", text):
+        return "كتبت كلام لنفسك أو اسم أداة. اكتب الجملة اللي هتتقال للمتصل بس، وكلّمه هو مباشرة."
+    if english and _mostly_arabic(text):
+        return "المتصل بيتكلم إنجليزي. اكتب الرد كله بالإنجليزي."
+    if _REASSURES.search(norm):
+        return "طمنت المتصل على عرض، ودي نصيحة طبية. قول إن الدكتور هو اللي يحدد. ولو في خطر استخدم report_emergency."
     if claims_saved(text):
         return (
             "قلت إن في حجز أو تغيير اتسجل، والكلام ده النظام بس اللي بيقوله. لأي حجز أو تغيير جديد لازم أداة "
