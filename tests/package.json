@@ -2,6 +2,7 @@
   "name": "clinic-voice-tests",
   "version": "1.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Checks across the website, the API, the database and the AI service",
   "engines": {

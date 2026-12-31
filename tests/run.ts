@@ -36,7 +36,7 @@ for (const port of [API_PORT, WEB_PORT]) {
   if (await portInUse(port)) throw new Error(`Port ${port} is in use. Stop the API and the website first.`);
 }
 
-/** Cypress runs from a copy in this folder. See "Cypress on this computer" in README.md. */
+/** Cypress runs from a copy in this folder. See "Cypress on Windows" in README.md. */
 async function cypressHere(): Promise<string | undefined> {
   if (process.platform !== 'win32') return process.env.CYPRESS_CACHE_FOLDER;
   const { version } = (await import('cypress/package.json', { with: { type: 'json' } })).default;

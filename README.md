@@ -1,10 +1,38 @@
 # Clinic Voice Receptionist
 
-An AI receptionist for a made-up dental clinic in Egypt. It speaks Egyptian Arabic, books, moves and cancels appointments, answers questions about the clinic, and hands over to a person. The clinic's staff see everything on a dashboard.
+An AI receptionist for a dental clinic in Egypt. Patients talk to it in Egyptian Arabic, by voice or by typing. It books, moves and cancels appointments, answers questions about prices and doctors' hours, and hands over to a person. The staff see everything on a dashboard.
 
-**What works now:** the booking rules, the dashboard, and a patient page where you call the receptionist by voice or type to it. It runs on your own computer. The recorded call, the reminders and phone numbers are not built yet.
+![The schedule of the clinic, with three doctors, the appointments of the day and an emergency alert](docs/design/screens/schedule-full-1440.png)
 
-**What has not been tested:** real callers. The voice was only tried with computer-made voices, and the typing with the real Gemini: `docs/QA_REPORT.md` has the results, the mistakes it made and the open bugs.
+The clinic, the doctors and the patients are made up.
+
+> **This is a demo, not a product for real patients.** It runs on your own computer, takes one voice call at a time, and is not connected to a phone line. It gives no medical advice and can miss an emergency. Before real use it would need tests with real callers, a dentist's review, and the permits that health data needs in your country.
+
+## How it works
+
+1. **It hears.** One Gemini model turns the caller's voice into text.
+2. **It thinks.** A second one chooses what to do and asks the API for it. It never touches the database.
+3. **Code checks the answer.** Sentences that give medical advice, make up a price or claim a booking that was not saved are refused.
+4. **It speaks.** A third model reads the text aloud, and what it said is compared with the text.
+
+Rules that do not depend on the model:
+
+- Nothing is saved until the details were read back and the caller said yes in a later message. The API checks this too.
+- PostgreSQL itself refuses two overlapping appointments. In a test with 40 bookings of the same time at once, one was saved.
+- "After sunset" and "next Thursday" are worked out in code, not by the model.
+- Known emergency wordings stop the booking at once, give the ambulance number and alert the staff.
+
+## What is not finished
+
+- One person has tried it by voice, once. All other voice tests used computer-made voices.
+- It takes 6 to 7 seconds to answer when it looks up free times.
+- It can mishear names: "Omar" was heard as "Amr". The name is read back before booking, and the caller can type it.
+- New wordings of an emergency, or of a false claim, can pass the checks.
+- Reminders, phone numbers and the recorded call are not built.
+
+[The test report](docs/QA_REPORT.md) has the results, the mistakes it made and the open bugs. [The decisions](docs/DECISIONS.md) say why it is built this way.
+
+## Folders
 
 | Folder | What it is |
 | --- | --- |
@@ -121,10 +149,14 @@ Each part alone:
 
 `.github/workflows/checks.yml` runs all of these on every push, except a push that changes only documents that no test reads. A newer push to the same branch stops the older run. There is no Gemini key on GitHub, so the tests with the real model are shown as skipped.
 
-### Cypress on this computer
+### Cypress on Windows
 
-Cypress does not start from its normal folder here, `AppData\Local\Cypress\Cache`, because of a permission on the folder `AppData\Local`. Cypress suggests an `icacls` command that changes that permission. It was not run: that is the owner's decision. Instead, the first browser test copies Cypress into `tests/.cypress`, about 660 MB, and runs it from there. For the same reason `npm run e2e` in `apps/web` needs this first:
+On the computer where this was built, Cypress does not start from its normal folder, `AppData\Local\Cypress\Cache`, because of a permission on the folder `AppData\Local`. Cypress suggests an `icacls` command that changes that permission. It was not run. Instead, the first browser test copies Cypress into `tests/.cypress`, about 660 MB, and runs it from there. For the same reason `npm run e2e` in `apps/web` needs this first:
 
 ```powershell
 $env:CYPRESS_CACHE_FOLDER = "$PWD\..\..\tests\.cypress"
 ```
+
+## License
+
+Copyright (C) 2026 Ahmed Shalkamy. Licensed under the [GNU Affero General Public License, version 3](LICENSE). You may use, change and share it. If you change it and let people use it over a network, you must offer them your source code under the same license.
