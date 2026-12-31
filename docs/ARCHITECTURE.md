@@ -24,7 +24,7 @@ There is no workspace and no shared code package. Every folder has its own depen
 
 ### 1.1 The patient page and its WebSocket
 
-`/patient` opens `ws://<host of the page>:3102/voice` or `/chat`. The server listens on `localhost` only and refuses every `Origin` but `WEB_URL`. It reads the visitor's cookie and asks the API which clinic copy it belongs to, so a page cannot name another one. One call at a time, because the free Gemini allows five live sessions and a call uses up to three. No sound is saved.
+`/patient` opens `ws://<host of the page>:3102/voice` or `/chat`. The server listens on `localhost` only and refuses every `Origin` but `WEB_URL`. It reads the cookies of the visitor and of the logged-in patient, and asks the API which clinic copy and account they belong to, so a page cannot name another one. One call at a time, because the free Gemini allows five live sessions and a call uses up to three. No sound is saved.
 
 | Page to server | Meaning |
 | --- | --- |
@@ -118,10 +118,17 @@ For typing by hand, raise the three call limits in your local `.env`. Do not cha
 
 A visitor starts as manager. `PUT /v1/session/role` switches between the two, in both directions, because a demo visitor owns the whole copy. The API checks the role stored in the database, not one sent by the browser.
 
+### Patient (the page for calling)
+
+- Everyone is a guest until they log in. `POST /v1/account` and `POST /v1/account/login` set the cookie `cvr_patient`, signed like the visitor's but with `patient:` before the ID, so neither can stand in for the other. An account works only in its own clinic copy, together with the visitor's cookie.
+- **The number is not proven,** so an account shows only the calls whose `account_id` is its own. Never look anything up by its number for the patient.
+- Passwords are salted and hashed with scrypt. A login counts as wrong before the password is read, so many at once cannot get past the limit of five in 15 minutes.
+- A guest's call is saved for the clinic, with an empty `account_id`. Logging in later does not claim it.
+
 ### AI service
 
 - Every `/v1/ai/*` request carries `Authorization: Bearer <AI_SERVICE_KEY>`, compared in constant time. The cookie is ignored there, and the key is ignored on dashboard endpoints.
-- **Which clinic copy:** only `PUT /v1/ai/calls/{callId}` takes a `clinicId`. The API saves it on the call. Every later request names the `callId`, and the API reads the clinic from it. No later request can name a clinic.
+- **Which clinic copy:** only `PUT /v1/ai/calls/{callId}` takes a `clinicId`, and the `accountId` of a logged-in patient. The API saves it on the call. Every later request names the `callId`, and the API reads the clinic from it. No later request can name a clinic.
 
 A record that belongs to another clinic copy gives the same `not_found` as one that does not exist.
 
@@ -298,6 +305,12 @@ The second migration, `002_patients.sql`, adds `patients` and links every appoin
 - A phone number is not unique, because a family can share one.
 - Deleting a patient who has appointments is refused by the database.
 - The AI service is not sent the patient or the duplicate mark.
+
+The third, `003_patient_pages.sql`, adds what the patient pages need.
+
+- `patients.search_name` is worked out by the database with the same spelling clean-up as `nameWords` in the API, and a test compares the two. Searches are a `POST`, so that names and numbers never get into an address or a log.
+- A patient's calls are found through confirmed proposals, open callbacks, and accounts with the same number and full name. `callbacks.patient_id` is set when the name and number of the request fit one patient.
+- Correcting a patient also corrects their upcoming appointments. The others keep what they were booked with.
 
 ### Transactions
 

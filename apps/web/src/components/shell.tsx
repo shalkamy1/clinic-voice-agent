@@ -1,5 +1,6 @@
 'use client';
 
+import { Phone } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
@@ -11,11 +12,13 @@ import { StartButton } from './start-button';
 
 const PAGES = [
   { href: '/schedule', name: 'المواعيد' },
+  { href: '/patients', name: 'المرضى' },
   { href: '/calls', name: 'المكالمات' },
-  { href: '/patient', name: 'المريض' },
   { href: '/totals', name: 'الإجمالي' },
   { href: '/settings', name: 'الإعدادات' },
 ];
+
+const isAt = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
 
 function RolePicker() {
   const { session, setSession, refresh } = useDashboard();
@@ -65,7 +68,7 @@ function Header() {
         <nav aria-label="الأقسام" className="order-last w-full desk:order-none desk:h-full desk:w-auto">
           <ul className="flex h-touch max-tablet:justify-between tablet:gap-8 desk:h-full">
             {PAGES.map(({ href, name }) => {
-              const here = path.startsWith(href);
+              const here = isAt(path, href);
               return (
                 <li key={href}>
                   <Link
@@ -82,7 +85,16 @@ function Header() {
             })}
           </ul>
         </nav>
-        <div className="ms-auto">
+        <div className="ms-auto flex items-center gap-x-8 desk:gap-x-16">
+          {/* Not a section of the staff: here you are the patient. */}
+          <Link
+            href="/patient"
+            aria-current={isAt(path, '/patient') ? 'page' : undefined}
+            className="flex min-h-touch min-w-touch items-center justify-center gap-8 rounded-field px-8 whitespace-nowrap text-enamel hover:bg-raised aria-[current=page]:bg-enamel-soft"
+          >
+            <Phone aria-hidden className="size-icon shrink-0" strokeWidth={1.5} />
+            <span className="max-tablet:sr-only">كلّم العيادة</span>
+          </Link>
           <RolePicker />
         </div>
       </div>

@@ -16,6 +16,7 @@ security:
 tags:
   - { name: system, description: No sign-in }
   - { name: session, description: The visitor and their clinic copy }
+  - { name: patient, description: A patient who calls the clinic from the website }
   - { name: dashboard, description: Receptionist or manager }
   - { name: settings, description: 'Read by both roles, written by the manager' }
   - { name: ai, description: AI service only }
@@ -228,6 +229,240 @@ paths:
       x-error-codes: { '401': [no_session, session_expired], '404': [not_found], '409': [appointment_in_past] }
       responses:
         '200': { $ref: '#/components/responses/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients:
+    post:
+      operationId: addPatient
+      tags: [dashboard]
+      summary: Add a patient by hand
+      x-error-codes: { '400': [invalid_phone], '401': [no_session, session_expired], '409': [patient_exists] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, phone]
+              properties:
+                name: { $ref: '#/components/schemas/PersonName' }
+                phone: { $ref: '#/components/schemas/PhoneInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Patient' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients/search:
+    post:
+      operationId: searchPatients
+      tags: [dashboard]
+      summary: Patients by name, 50 on a page. Changes nothing
+      description: >-
+        A POST, so that names and numbers are never part of an address. A query of digits looks in the
+        phone numbers. Any other query gives the patients whose name holds every word of it.
+      x-error-codes: { '401': [no_session, session_expired] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [query, status, page]
+              properties:
+                query: { type: string, maxLength: 80, description: Empty for every patient }
+                status: { oneOf: [{ $ref: '#/components/schemas/PatientStatus' }, { type: 'null' }], description: Null for every status }
+                page: { type: integer, minimum: 1, maximum: 10000 }
+      responses:
+        '200':
+          description: One page. Empty after the last one
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [patients, total]
+                properties:
+                  patients: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Patient' } }
+                  total: { type: integer, description: On all pages together }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients/{patientId}:
+    parameters: [{ $ref: '#/components/parameters/PatientId' }]
+    get:
+      operationId: getPatient
+      tags: [dashboard]
+      summary: One patient with everything that belongs to them
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found] }
+      responses:
+        '200':
+          description: The patient
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatientDetail' } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updatePatient
+      tags: [dashboard]
+      summary: Correct the name or number
+      description: >-
+        Upcoming appointments get the correction too. Earlier and cancelled ones keep the name and
+        number they were booked with.
+      x-error-codes: { '400': [invalid_phone], '401': [no_session, session_expired], '404': [not_found], '409': [patient_exists] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { $ref: '#/components/schemas/PersonName' }
+                phone: { $ref: '#/components/schemas/PhoneInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Patient' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients/{patientId}/appointments:
+    parameters: [{ $ref: '#/components/parameters/PatientId' }]
+    post:
+      operationId: bookForPatient
+      tags: [dashboard]
+      summary: Book for a known patient, with the name and number of their record
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found], '409': [slot_unavailable] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [doctorId, startsAt]
+              properties:
+                doctorId: { $ref: '#/components/schemas/Id' }
+                startsAt: { $ref: '#/components/schemas/Instant' }
+      responses:
+        '201': { $ref: '#/components/responses/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients/{patientId}/notes:
+    parameters: [{ $ref: '#/components/parameters/PatientId' }]
+    post:
+      operationId: addPatientNote
+      tags: [dashboard]
+      summary: Add an office note, saved with the present role. Not for medical information
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 500 } } }
+      responses:
+        '201':
+          description: The note as saved
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatientNote' } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/account:
+    post:
+      operationId: register
+      tags: [patient]
+      summary: A patient makes an account and is logged in. The number is not checked
+      description: >-
+        Nobody proves that the number is theirs, so an account never shows anything from before it or
+        from outside it. It lives in the visitor's clinic copy and is deleted with it.
+      x-error-codes: { '400': [invalid_phone], '401': [no_session, session_expired], '409': [account_exists] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, phone, password]
+              properties:
+                name: { $ref: '#/components/schemas/PersonName' }
+                phone: { $ref: '#/components/schemas/PhoneInput' }
+                password: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        '201': { $ref: '#/components/responses/Account' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      operationId: getAccount
+      tags: [patient]
+      summary: Who is logged in. Null for a guest
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/account/login:
+    post:
+      operationId: logIn
+      tags: [patient]
+      summary: Log a patient in. Five wrong passwords close the account for 15 minutes
+      x-error-codes: { '400': [invalid_phone], '401': [no_session, session_expired, wrong_login], '429': [too_many_logins] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [phone, password]
+              properties:
+                phone: { $ref: '#/components/schemas/PhoneInput' }
+                password: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/account/logout:
+    post:
+      operationId: logOut
+      tags: [patient]
+      summary: Be a guest again
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/account/calls:
+    get:
+      operationId: listAccountCalls
+      tags: [patient]
+      summary: The conversations of the logged-in patient, newest first
+      x-error-codes: { '401': [no_session, session_expired, not_logged_in] }
+      responses:
+        '200':
+          description: Only those that were started while logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [calls]
+                properties: { calls: { type: array, items: { $ref: '#/components/schemas/AccountCall' } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/account/calls/{callId}:
+    parameters: [{ $ref: '#/components/parameters/CallId' }]
+    get:
+      operationId: getAccountCall
+      tags: [patient]
+      summary: What was said in one of them
+      x-error-codes: { '401': [no_session, session_expired, not_logged_in], '404': [not_found] }
+      responses:
+        '200':
+          description: Without the clinic's own summary, reasons and requests
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [call, transcript]
+                properties:
+                  call: { $ref: '#/components/schemas/AccountCall' }
+                  transcript: { type: array, items: { $ref: '#/components/schemas/TranscriptLine' } }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/calls:
@@ -505,7 +740,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, additionalProperties: false, required: [clinicId], properties: { clinicId: { $ref: '#/components/schemas/Id' } } }
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clinicId]
+              properties:
+                clinicId: { $ref: '#/components/schemas/Id' }
+                accountId: { $ref: '#/components/schemas/Id', description: 'The logged-in patient. Left out for a guest. One that is not in this clinic copy counts as a guest' }
       responses:
         '200': { $ref: '#/components/responses/StartedCall' }
         '201': { $ref: '#/components/responses/StartedCall' }
@@ -685,7 +926,7 @@ paths:
                 required: [kind, appointment, labelAr, labelEn]
                 properties:
                   kind: { $ref: '#/components/schemas/ProposalKind' }
-                  appointment: { $ref: '#/components/schemas/Appointment' }
+                  appointment: { $ref: '#/components/schemas/CallAppointment' }
                   labelAr: { type: string }
                   labelEn: { type: string }
         default: { $ref: '#/components/responses/Error' }
@@ -758,6 +999,7 @@ components:
   parameters:
     AppointmentId: { name: appointmentId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CallId: { name: callId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    PatientId: { name: patientId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     DoctorId: { name: doctorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
 
   responses:
@@ -770,6 +1012,18 @@ components:
     Appointment:
       description: The appointment as saved
       content: { application/json: { schema: { $ref: '#/components/schemas/Appointment' } } }
+    Patient:
+      description: The patient as saved
+      content: { application/json: { schema: { $ref: '#/components/schemas/Patient' } } }
+    Account:
+      description: Who is logged in now
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [account]
+            properties: { account: { oneOf: [{ $ref: '#/components/schemas/Account' }, { type: 'null' }] } }
     Callback:
       description: The callback request as saved
       content: { application/json: { schema: { $ref: '#/components/schemas/Callback' } } }
@@ -810,6 +1064,8 @@ components:
     ProposalKind: { type: string, enum: [book, reschedule, cancel] }
     CallbackStatus: { type: string, enum: [new, called, done] }
     CallbackReason: { type: string, enum: [caller_asked, angry, emergency, not_understood, unanswered_question, other] }
+    PatientStatus: { type: string, enum: [needs_follow_up, booked, no_appointment], description: 'Worked out by the API. The first that fits: an open callback, an upcoming appointment, neither' }
+    Source: { type: string, enum: [ai, dashboard, seed], description: Who created it }
     UnavailableReason: { type: string, enum: [past, too_far, holiday, doctor_off, outside_hours, not_a_start_time, taken] }
 
     ErrorCode:
@@ -830,6 +1086,11 @@ components:
         - appointment_in_past
         - appointment_cancelled
         - doctor_has_appointments
+        - patient_exists
+        - account_exists
+        - wrong_login
+        - not_logged_in
+        - too_many_logins
         - call_id_taken
         - call_ended
         - emergency_call
@@ -858,7 +1119,8 @@ components:
               additionalProperties: false
               description: >-
                 validation_failed has fields. slot_unavailable has reason and alternatives.
-                visitor_limit_reached and daily_limit_reached have resetsAt. Others have no details.
+                visitor_limit_reached, daily_limit_reached and too_many_logins have resetsAt. patient_exists has patientId.
+                Others have no details.
               properties:
                 fields:
                   type: array
@@ -872,6 +1134,7 @@ components:
                 reason: { $ref: '#/components/schemas/UnavailableReason' }
                 alternatives: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/Slot' } }
                 resetsAt: { $ref: '#/components/schemas/Instant' }
+                patientId: { $ref: '#/components/schemas/Id' }
 
     Session:
       type: object
@@ -992,6 +1255,23 @@ components:
     Appointment:
       type: object
       additionalProperties: false
+      required: [id, patientId, doctorId, doctorNameAr, doctorNameEn, patientName, patientPhone, startsAt, endsAt, status, source]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        patientId: { $ref: '#/components/schemas/Id' }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        doctorNameAr: { type: string }
+        doctorNameEn: { type: string }
+        patientName: { type: string }
+        patientPhone: { $ref: '#/components/schemas/Phone' }
+        startsAt: { $ref: '#/components/schemas/Instant' }
+        endsAt: { $ref: '#/components/schemas/Instant' }
+        status: { type: string, enum: [booked, cancelled] }
+        source: { $ref: '#/components/schemas/Source' }
+    CallAppointment:
+      type: object
+      description: What the AI service gets. It never learns which record the patient has
+      additionalProperties: false
       required: [id, doctorId, doctorNameAr, doctorNameEn, patientName, patientPhone, startsAt, endsAt, status, source]
       properties:
         id: { $ref: '#/components/schemas/Id' }
@@ -1003,7 +1283,58 @@ components:
         startsAt: { $ref: '#/components/schemas/Instant' }
         endsAt: { $ref: '#/components/schemas/Instant' }
         status: { type: string, enum: [booked, cancelled] }
-        source: { type: string, enum: [ai, dashboard, seed], description: Who created it }
+        source: { $ref: '#/components/schemas/Source' }
+    Patient:
+      type: object
+      additionalProperties: false
+      required: [id, name, phone, source, createdAt, status, possibleDuplicate, nextAppointmentAt, lastAppointmentAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        phone: { $ref: '#/components/schemas/Phone' }
+        source: { $ref: '#/components/schemas/Source' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        status: { $ref: '#/components/schemas/PatientStatus' }
+        possibleDuplicate: { type: boolean, description: Shares the number and first name with another patient }
+        nextAppointmentAt: { oneOf: [{ $ref: '#/components/schemas/Instant' }, { type: 'null' }] }
+        lastAppointmentAt: { oneOf: [{ $ref: '#/components/schemas/Instant' }, { type: 'null' }], description: 'The latest that has started and was not cancelled' }
+    Account:
+      type: object
+      additionalProperties: false
+      required: [id, name, phone]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        phone: { $ref: '#/components/schemas/Phone' }
+    AccountCall:
+      type: object
+      additionalProperties: false
+      required: [id, startedAt, state, result]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        startedAt: { $ref: '#/components/schemas/Instant' }
+        state: { $ref: '#/components/schemas/CallState' }
+        result: { $ref: '#/components/schemas/CallResult' }
+    PatientNote:
+      type: object
+      additionalProperties: false
+      required: [id, text, role, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        text: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+    PatientDetail:
+      type: object
+      additionalProperties: false
+      required: [patient, upcoming, earlier, calls, callbacks, notes]
+      properties:
+        patient: { $ref: '#/components/schemas/Patient' }
+        upcoming: { type: array, description: 'Booked and not started, soonest first', items: { $ref: '#/components/schemas/Appointment' } }
+        earlier: { type: array, description: 'Started or cancelled, newest first', items: { $ref: '#/components/schemas/Appointment' } }
+        calls: { type: array, description: 'Calls that changed one of the appointments, or asked for one of the callbacks. Newest first', items: { $ref: '#/components/schemas/CallSummary' } }
+        callbacks: { type: array, description: 'Those that are not done, newest first', items: { $ref: '#/components/schemas/Callback' } }
+        notes: { type: array, description: Newest first, items: { $ref: '#/components/schemas/PatientNote' } }
 
     TranscriptLine:
       type: object

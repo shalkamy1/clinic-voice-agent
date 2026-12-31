@@ -1,18 +1,20 @@
 'use client';
 
-import { X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '@/api/client';
-import type { Appointment, AppointmentChange, Doctor, Slot } from '@/api/types';
+import type { Appointment, AppointmentChange, Doctor, Patient, Slot } from '@/api/types';
 import { addDays, BOOKING_DAYS, dateOf, isDate, timeOf, toMinutes } from '@/lib/time';
 import { clock, dayLabel, errorWords, instantLabel, unavailableWords, unsureWords } from '@/lib/words';
 import { useDashboard, useData } from './dashboard';
 import { FormField, focusFirstError } from './form-field';
+import { PhoneNumber } from './phone-number';
+import { Sheet } from './sheet';
 import { DateField } from './typed-field';
 
 /** What the form was opened for. */
 export type Paper =
-  | { kind: 'new'; doctorId: string | undefined; date: string; minute?: number }
+  | { kind: 'new'; doctorId: string | undefined; date: string; minute?: number; patient?: Patient }
   | { kind: 'change'; appointment: Appointment };
 
 type FieldName = 'date' | 'time' | 'name' | 'phone' | 'form';
@@ -46,18 +48,12 @@ export function AppointmentDialog({
 }) {
   const { now, nowMs, refresh } = useDashboard();
   const old = paper.kind === 'change' ? paper.appointment : null;
+  /** Booking from the page of a patient, so nobody types the name and number again */
+  const patient = paper.kind === 'new' ? paper.patient : undefined;
   const started = !!old && Date.parse(old.startsAt) <= nowMs;
 
-  const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
-  // Closed before it leaves the page, so that the browser puts the focus back where it was.
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-
   // The doctor of an old appointment stays in the list even when they take no new ones.
   const choices = doctors.filter((doctor) => doctor.active || doctor.id === old?.doctorId);
   const [doctorId, setDoctorId] = useState(
@@ -68,8 +64,8 @@ export function AppointmentDialog({
   const [minute, setMinute] = useState(
     old ? toMinutes(timeOf(old.startsAt)) : paper.kind === 'new' ? paper.minute : undefined,
   );
-  const [name, setName] = useState(old?.patientName ?? '');
-  const [phone, setPhone] = useState(old?.patientPhone ?? '');
+  const [name, setName] = useState(old?.patientName ?? patient?.name ?? '');
+  const [phone, setPhone] = useState(old?.patientPhone ?? patient?.phone ?? '');
   const [errors, setErrors] = useState<Errors>({});
   /** Goes up each time something was refused, to move to the first field with an error */
   const [refusals, setRefusals] = useState(0);
@@ -143,7 +139,9 @@ export function AppointmentDialog({
 
     if (!old) {
       return void run(() =>
-        api.addAppointment({ doctorId, startsAt: chosen, patientName: name.trim(), patientPhone: phone }),
+        patient
+          ? api.bookForPatient(patient.id, { doctorId, startsAt: chosen })
+          : api.addAppointment({ doctorId, startsAt: chosen, patientName: name.trim(), patientPhone: phone }),
       );
     }
     const change: AppointmentChange = {
@@ -171,33 +169,7 @@ export function AppointmentDialog({
   })();
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={`${id}-title`}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!saving) onClose();
-      }}
-      className="m-auto max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-form overflow-y-auto rounded-box border border-line bg-sheet p-20 text-ink shadow-float backdrop:bg-ink/40"
-    >
-      <div className="mb-16 flex items-start justify-between gap-12">
-        <div>
-          <h2 id={`${id}-title`} className="text-21">
-            {old ? 'تعديل ميعاد' : 'ميعاد جديد'}
-          </h2>
-          {old && <p className="text-14 text-ink-2">{instantLabel(old.startsAt)}</p>}
-        </div>
-        <button
-          type="button"
-          aria-label="اقفل من غير حفظ"
-          className="grid size-touch shrink-0 place-items-center rounded-field text-ink-2 hover:bg-raised"
-          onClick={onClose}
-          disabled={saving}
-        >
-          <X aria-hidden className="size-icon" strokeWidth={1.5} />
-        </button>
-      </div>
-
+    <Sheet title={old ? 'تعديل ميعاد' : 'ميعاد جديد'} under={old ? instantLabel(old.startsAt) : undefined} busy={saving} onClose={onClose}>
       {askCancel && old ? (
         <div>
           <p className="mb-20 font-medium">
@@ -299,37 +271,50 @@ export function AppointmentDialog({
               ))}
             </div>
           )}
-          <FormField id={`${id}-name`} label="اسم المريض" error={errors.name}>
-            {(field) => (
-              <input
-                {...field}
-                className="field"
-                autoComplete="off"
-                maxLength={80}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            )}
-          </FormField>
-          <FormField
-            id={`${id}-phone`}
-            label="رقم الموبايل"
-            error={errors.phone}
-            hint={old ? undefined : 'اكتب اسم ورقم من خيالك، دي نسخة تجريبية.'}
-          >
-            {(field) => (
-              <input
-                {...field}
-                type="tel"
-                dir="ltr"
-                className="field text-end"
-                autoComplete="off"
-                maxLength={30}
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-              />
-            )}
-          </FormField>
+          {patient ? (
+            <p className="[overflow-wrap:anywhere]">
+              المريض: <span className="font-medium">{patient.name}</span>، <PhoneNumber value={patient.phone} />
+            </p>
+          ) : (
+            <>
+              <FormField id={`${id}-name`} label="اسم المريض" error={errors.name}>
+                {(field) => (
+                  <input
+                    {...field}
+                    className="field"
+                    autoComplete="off"
+                    maxLength={80}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                )}
+              </FormField>
+              <FormField
+                id={`${id}-phone`}
+                label="رقم الموبايل"
+                error={errors.phone}
+                hint={old ? undefined : 'اكتب اسم ورقم من خيالك، دي نسخة تجريبية.'}
+              >
+                {(field) => (
+                  <input
+                    {...field}
+                    type="tel"
+                    dir="ltr"
+                    className="field text-end"
+                    autoComplete="off"
+                    maxLength={30}
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                  />
+                )}
+              </FormField>
+            </>
+          )}
+          {old && (
+            <Link href={`/patients/${old.patientId}`} className="link self-start" onClick={onClose}>
+              افتح صفحة المريض
+            </Link>
+          )}
           {errors.form && (
             <p role="alert" className="text-14 text-alarm">
               {errors.form}
@@ -362,6 +347,6 @@ export function AppointmentDialog({
           </div>
         </form>
       )}
-    </dialog>
+    </Sheet>
   );
 }

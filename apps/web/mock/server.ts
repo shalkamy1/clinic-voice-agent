@@ -65,6 +65,7 @@ function labels(startsAt: string) {
 
 // ---- One clinic copy ----------------------------------------------------------------------
 
+type Known = Pick<Schemas['Patient'], 'id' | 'name' | 'phone' | 'source' | 'createdAt' | 'possibleDuplicate'>;
 interface Copy {
   id: string;
   role: Schemas['Role'];
@@ -74,6 +75,11 @@ interface Copy {
   appointments: Appointment[];
   calls: Schemas['CallDetail'][];
   bookings: number;
+  patients: Known[];
+  notes: (Schemas['PatientNote'] & { patientId: string })[];
+  accounts: (Schemas['Account'] & { password: string; tries: number })[];
+  /** Call ID to account ID */
+  callsOf: Map<string, string>;
 }
 const copies = new Map<string, Copy>();
 let broken = false;
@@ -93,6 +99,7 @@ function newCopy(): Copy {
     ({ doctor: { id: randomUUID(), nameAr, nameEn, specialty, appointmentMinutes, active: true }, hours });
   const copy: Copy = {
     id: randomUUID(), role: 'manager', revision: 1, expires: nowMs() + 86_400_000, appointments: [], calls: [], bookings: 0,
+    patients: [], notes: [], accounts: [], callsOf: new Map(),
     settings: {
       clinic: { nameAr: 'عيادة سنان التجريبية', nameEn: 'Senan Demo Dental Clinic', addressAr: '12 شارع النموذج، القاهرة', addressEn: '12 Example Street, Cairo', phone: '01000000000' },
       specialties: [
@@ -123,7 +130,7 @@ function newCopy(): Copy {
         const start = starts[index];
         if (start === undefined) continue;
         const n = patient++ % NAMES.length;
-        copy.appointments.push(appointment(copy, d.id, at(addDays(date, day), start), NAMES[n]!, `010000000${String(n + 1).padStart(2, '0')}`, 'seed'));
+        keep(copy, appointment(copy, d.id, at(addDays(date, day), start), NAMES[n]!, `010000000${String(n + 1).padStart(2, '0')}`, 'seed'));
       }
     }
   }
@@ -166,8 +173,44 @@ function startTimes(copy: Copy, doctorId: string, date: string): number[] {
 function appointment(copy: Copy, doctorId: string, startsAt: string, patientName: string, patientPhone: string, source: Appointment['source']): Appointment {
   const { doctor } = doctorOf(copy, doctorId);
   return {
-    id: randomUUID(), doctorId, doctorNameAr: doctor.nameAr, doctorNameEn: doctor.nameEn, patientName, patientPhone, startsAt,
+    id: randomUUID(), patientId: '', doctorId, doctorNameAr: doctor.nameAr, doctorNameEn: doctor.nameEn, patientName, patientPhone, startsAt,
     endsAt: instant(Date.parse(startsAt) + doctor.appointmentMinutes * 60_000), status: 'booked', source,
+  };
+}
+/** Adds an appointment for the patient with this name and number, or for a new one. */
+function keep(copy: Copy, made: Appointment): Appointment {
+  const { patientName: name, patientPhone: number, source } = made;
+  made.patientId ||= (known(copy, name, number) ?? addPatient(copy, name, number, source)).id;
+  copy.appointments.push(made);
+  return made;
+}
+const plain = (name: string) =>
+  name.replace(/[\u064B-\u065F\u0640\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim().toLowerCase();
+const known = (copy: Copy, name: string | null, number: string | null) =>
+  copy.patients.find((p) => name && p.phone === number && plain(p.name) === plain(name));
+function addPatient(copy: Copy, name: string, number: string, source: Known['source']): Known {
+  const possibleDuplicate = copy.patients.some((p) => p.phone === number && plain(p.name).split(' ')[0] === plain(name).split(' ')[0]);
+  const made = { id: randomUUID(), name, phone: number, source, createdAt: instant(nowMs()), possibleDuplicate };
+  copy.patients.push(made);
+  return made;
+}
+function patientNow(copy: Copy, patient: Known): Schemas['Patient'] {
+  const starts = copy.appointments.filter((a) => a.patientId === patient.id && a.status === 'booked').map((a) => a.startsAt).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const nextAppointmentAt = starts.find((s) => Date.parse(s) > nowMs()) ?? null;
+  const lastAppointmentAt = starts.findLast((s) => Date.parse(s) <= nowMs()) ?? null;
+  const waiting = callbacksOf(copy).some((c) => c.status !== 'done' && known(copy, c.name, c.phone)?.id === patient.id);
+  return { ...patient, nextAppointmentAt, lastAppointmentAt, status: waiting ? 'needs_follow_up' : nextAppointmentAt ? 'booked' : 'no_appointment' };
+}
+function patientDetail(copy: Copy, patient: Known): Schemas['PatientDetail'] {
+  const mine = copy.appointments.filter((a) => a.patientId === patient.id).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const upcoming = mine.filter((a) => a.status === 'booked' && Date.parse(a.startsAt) > nowMs());
+  const ids = new Set(mine.map((a) => a.id));
+  const isMine = (c: Schemas['Callback'] | null) => !!c && known(copy, c.name, c.phone)?.id === patient.id;
+  return {
+    patient: patientNow(copy, patient), upcoming, earlier: mine.filter((a) => !upcoming.includes(a)).reverse(),
+    calls: copy.calls.filter((c) => isMine(c.callback) || c.confirmations.some((m) => ids.has(m.appointmentId))).map(({ call }) => call),
+    callbacks: callbacksOf(copy).filter((c) => c.status !== 'done' && isMine(c)),
+    notes: copy.notes.filter((n) => n.patientId === patient.id).map(({ id, text: words, role, createdAt }) => ({ id, text: words, role, createdAt })).reverse(),
   };
 }
 function whyNot(copy: Copy, doctorId: string, startsAt: string, ignore?: string): Reason | null {
@@ -218,8 +261,10 @@ class Refusal extends Error {
   }
 }
 const invalid = (path: string, problem: string) => new Refusal(400, 'validation_failed', { fields: [{ path, problem }] });
+const dialled = (text: unknown) =>
+  String(text).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[\s()-]/g, '').replace(/^(?:\+20|0020|20(?=\d{10}$))/, '0');
 function phone(text: unknown): string {
-  const digits = String(text).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[\s()-]/g, '').replace(/^(?:\+20|0020|20)(?=\d{10}$)/, '0');
+  const digits = dialled(text);
   if (!/^01[0125]\d{8}$/.test(digits)) throw new Refusal(400, 'invalid_phone');
   return digits;
 }
@@ -233,8 +278,9 @@ const bilingual = (path: string, row: { nameAr: unknown; nameEn: unknown }) =>
 
 // ---- Things a test or a developer can make happen -------------------------------------------
 
-function callWith(copy: Copy, change: { result: Schemas['CallResult']; reason?: Schemas['CallbackReason']; name?: string; summary: string; minutesAgo?: number; confirmation?: Appointment; phone?: string | null }) {
+function callWith(copy: Copy, change: { accountId?: string; result: Schemas['CallResult']; reason?: Schemas['CallbackReason']; name?: string; summary: string; minutesAgo?: number; confirmation?: Appointment; phone?: string | null }) {
   const id = randomUUID();
+  if (change.accountId) copy.callsOf.set(id, change.accountId);
   const start = nowMs() - (change.minutesAgo ?? 3) * 60_000;
   const line = (n: number, speaker: 'caller' | 'assistant', words: string) =>
     ({ speaker, text: words, at: instant(start + n * 9000), hearingMs: null, thinkingMs: speaker === 'assistant' ? 640 : null, speakingMs: null });
@@ -270,15 +316,17 @@ const controls: Record<string, (body: Record<string, string>) => void> = {
     const free = freeSlots(copy, doctor.id, body.date ?? today())[0];
     if (!free) return;
     const made = appointment(copy, doctor.id, free.startsAt, body.name ?? 'رانيا عادل', '01000000031', 'ai');
-    copy.appointments.push(made);
+    keep(copy, made);
     copy.bookings++;
     callWith(copy, { result: 'booked', summary: 'حجز كشف.', confirmation: made });
   }),
+  /** A conversation of everyone who has an account */
+  chat: () => copies.forEach((copy) => copy.accounts.forEach(({ id }) => callWith(copy, { accountId: id, result: 'answered', summary: 'سألت عن سعر الكشف.' }))),
   /** Books every free time of every doctor on `date`, to see a full day */
   fill: (body) => copies.forEach((copy) => {
     copy.settings.doctors.forEach(({ doctor }) => freeSlots(copy, doctor.id, body.date ?? today()).forEach((free, i) => {
       const name = i % 5 === 0 ? 'عبد الرحمن محمد عبد العزيز السيد الشرقاوي' : NAMES[i % NAMES.length]!;
-      copy.appointments.push(appointment(copy, doctor.id, free.startsAt, name, `011000000${String(i).padStart(2, '0')}`, i % 3 === 0 ? 'ai' : 'dashboard'));
+      keep(copy, appointment(copy, doctor.id, free.startsAt, name, `011000000${String(i).padStart(2, '0')}`, i % 3 === 0 ? 'ai' : 'dashboard'));
     }));
     copy.revision++;
   }),
@@ -287,7 +335,7 @@ const controls: Record<string, (body: Record<string, string>) => void> = {
 // ---- The contract ---------------------------------------------------------------------------
 
 type Body = Record<string, unknown>;
-interface Request { method: string; path: string; query: URLSearchParams; body: Body; visitor: string | undefined }
+interface Request { method: string; path: string; query: URLSearchParams; body: Body; visitor: string | undefined; patient: string | undefined }
 interface Answer { status: number; body: unknown; cookie?: string }
 const ok = (body: unknown, status = 200): Answer => ({ status, body });
 
@@ -297,7 +345,7 @@ const session = (copy: Copy): Schemas['Session'] => ({
 });
 const callbacksOf = (copy: Copy) => copy.calls.flatMap(({ callback }) => (callback ? [callback] : []));
 
-function handle({ method, path, query, body, visitor }: Request): Answer {
+function handle({ method, path, query, body, visitor, patient }: Request): Answer {
   const control = /^\/__mock\/(\w+)$/.exec(path)?.[1];
   if (control) {
     controls[control]?.(body as Record<string, string>);
@@ -356,8 +404,7 @@ function handle({ method, path, query, body, visitor }: Request): Answer {
       const name = text('patientName', body.patientName, 2, 80);
       const number = phone(body.patientPhone);
       mustBeFree(here, doctorId, startsAt);
-      const made = appointment(here, doctorId, startsAt, name, number, 'dashboard');
-      here.appointments.push(made);
+      const made = keep(here, appointment(here, doctorId, startsAt, name, number, 'dashboard'));
       here.revision++;
       return ok(made, 201);
     }
@@ -373,6 +420,9 @@ function handle({ method, path, query, body, visitor }: Request): Answer {
     }
     case 'GET /v1/settings': return ok(settings);
   }
+
+  if (path.startsWith('/v1/patients')) return patients(here, method, path.slice('/v1/patients'.length), body);
+  if (path.startsWith('/v1/account')) return account(here, method, path.slice('/v1/account'.length), body, patient);
 
   let match = /^\/v1\/appointments\/([^/]+)(\/cancel)?$/.exec(path);
   if (match && (method === 'PATCH' || match[2])) {
@@ -393,7 +443,10 @@ function handle({ method, path, query, body, visitor }: Request): Answer {
         if (started) throw new Refusal(409, 'appointment_in_past');
         mustBeFree(here, doctorId, startsAt, found.id);
         const moved = appointment(here, doctorId, startsAt, name, number, found.source);
-        Object.assign(found, { ...moved, id: found.id });
+        Object.assign(found, { ...moved, id: found.id, patientId: found.patientId });
+      }
+      if (name !== found.patientName || number !== found.patientPhone) {
+        found.patientId = (known(here, name, number) ?? addPatient(here, name, number, 'dashboard')).id;
       }
       Object.assign(found, { patientName: name, patientPhone: number });
     }
@@ -423,6 +476,85 @@ function handle({ method, path, query, body, visitor }: Request): Answer {
     return ok(settings, method === 'POST' ? 201 : 200);
   }
   throw new Refusal(404, 'not_found');
+}
+
+function patients(copy: Copy, method: string, path: string, body: Body): Answer {
+  const taken = (name: string, number: string, except?: string) => {
+    const twin = known(copy, name, number);
+    if (twin && twin.id !== except) throw new Refusal(409, 'patient_exists', { patientId: twin.id });
+  };
+  if (path === '/search') {
+    const digits = dialled(body.query);
+    const words = plain(String(body.query)).split(/\s+/);
+    const found = copy.patients.filter((p) => (/^\d+$/.test(digits) ? p.phone.includes(digits) : words.every((word) => plain(p.name).includes(word))))
+      .map((p) => patientNow(copy, p)).filter((p) => !body.status || p.status === body.status)
+      .sort((a, b) => (plain(a.name) < plain(b.name) ? -1 : 1));
+    const from = (Number(body.page) - 1) * 50;
+    return ok({ patients: found.slice(from, from + 50), total: found.length });
+  }
+  if (path === '') {
+    const [name, number] = [text('name', body.name, 2, 80), phone(body.phone)];
+    taken(name, number);
+    copy.revision++;
+    return ok(patientNow(copy, addPatient(copy, name, number, 'dashboard')), 201);
+  }
+  const [, id, part] = path.split('/');
+  const found = copy.patients.find((p) => p.id === id);
+  if (!found) throw new Refusal(404, 'not_found');
+  if (method === 'GET') return ok(patientDetail(copy, found));
+  if (part === 'notes') {
+    const note = { id: randomUUID(), text: text('text', body.text, 1, 500), role: copy.role, createdAt: instant(nowMs()) };
+    copy.notes.push({ ...note, patientId: found.id });
+    copy.revision++;
+    return ok(note, 201);
+  }
+  if (part === 'appointments') {
+    const startsAt = instant(Date.parse(String(body.startsAt)));
+    mustBeFree(copy, String(body.doctorId), startsAt);
+    copy.revision++;
+    return ok(keep(copy, { ...appointment(copy, String(body.doctorId), startsAt, found.name, found.phone, 'dashboard'), patientId: found.id }), 201);
+  }
+  const name = body.name === undefined ? found.name : text('name', body.name, 2, 80);
+  const number = body.phone === undefined ? found.phone : phone(body.phone);
+  taken(name, number, found.id);
+  Object.assign(found, { name, phone: number });
+  patientDetail(copy, found).upcoming.forEach((a) => Object.assign(a, { patientName: name, patientPhone: number }));
+  copy.revision++;
+  return ok(patientNow(copy, found));
+}
+
+function account(copy: Copy, method: string, path: string, body: Body, patient: string | undefined): Answer {
+  const become = (found: Copy['accounts'][number] | null, status = 200): Answer => ({
+    ...ok({ account: found && { id: found.id, name: found.name, phone: found.phone } }, status),
+    cookie: `cvr_patient=${found?.id ?? ''}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${found ? 2592000 : 0}`,
+  });
+  const here = copy.accounts.find(({ id }) => id === patient) ?? null;
+  if (path === '' && method === 'GET') return ok({ account: here && { id: here.id, name: here.name, phone: here.phone } });
+  if (path === '/logout') return become(null);
+  if (path === '' || path === '/login') {
+    const number = phone(body.phone);
+    const found = copy.accounts.find((a) => a.phone === number);
+    if (path === '') {
+      if (found) throw new Refusal(409, 'account_exists');
+      const made = { id: randomUUID(), name: text('name', body.name, 2, 80), phone: number, password: text('password', body.password, 8, 128), tries: 0 };
+      copy.accounts.push(made);
+      return become(made, 201);
+    }
+    if (found && found.tries >= 5) throw new Refusal(429, 'too_many_logins', { resetsAt: instant(nowMs() + 900_000) });
+    if (!found || found.password !== body.password) {
+      if (found) found.tries++;
+      throw new Refusal(401, 'wrong_login');
+    }
+    found.tries = 0;
+    return become(found);
+  }
+  if (!here) throw new Refusal(401, 'not_logged_in');
+  const mine = copy.calls.filter(({ call }) => copy.callsOf.get(call.id) === here.id);
+  const short = ({ call: { id, startedAt, state, result } }: Schemas['CallDetail']): Schemas['AccountCall'] => ({ id, startedAt, state, result });
+  if (path === '/calls') return ok({ calls: mine.map(short) });
+  const found = mine.find(({ call }) => call.id === path.slice('/calls/'.length));
+  if (!found) throw new Refusal(404, 'not_found');
+  return ok({ call: short(found), transcript: found.transcript });
 }
 
 function changeSettings(copy: Copy, method: string, path: string, body: Body) {
@@ -469,6 +601,7 @@ export function startMock(port: number) {
       answer = handle({
         method: request.method ?? 'GET', path: url.pathname, query: url.searchParams, body: await read(request),
         visitor: /cvr_visitor=([\w-]+)/.exec(request.headers.cookie ?? '')?.[1],
+        patient: /cvr_patient=([\w-]+)/.exec(request.headers.cookie ?? '')?.[1],
       });
     } catch (error) {
       const refusal = error instanceof Refusal ? error : new Refusal(500, 'internal_error');

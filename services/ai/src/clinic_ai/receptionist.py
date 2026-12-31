@@ -187,9 +187,11 @@ class Receptionist:
         clinic_id: UUID,
         *,
         call_id: UUID | None = None,
+        account_id: UUID | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> "Receptionist":
-        return cls(api, await api.start_call(call_id or uuid4(), clinic_id), monotonic=monotonic)
+        started = await api.start_call(call_id or uuid4(), clinic_id, account_id)
+        return cls(api, started, monotonic=monotonic)
 
     # --- Time. The API's clock is the only one, moved on by this computer's stopwatch. ---
 

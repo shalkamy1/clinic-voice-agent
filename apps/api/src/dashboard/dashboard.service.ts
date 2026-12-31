@@ -18,7 +18,7 @@ import {
   slotDto,
   slotUnavailable,
 } from '../booking/calendar';
-import { patientAfterChange } from '../booking/patients';
+import { patientAfterChange, requirePatient, type PatientDetails } from '../booking/patients';
 import { freeStartsOn, rangesOn, reasonFor, WHOLE_DAY, windowReason } from '../booking/rules';
 import {
   callbackDto,
@@ -30,7 +30,7 @@ import {
   type CallRow,
 } from '../calls/calls';
 import { Clock } from '../clock';
-import { at, Database, isOverlap } from '../database';
+import { at, Database, isOverlap, type Sql } from '../database';
 import { ApiError } from '../errors';
 import { doctorDto } from '../settings/settings';
 import { addDays, fromWall } from '../time/cairo';
@@ -42,6 +42,7 @@ export const newAppointment = z.strictObject({
   patientName: personName,
   patientPhone: phoneInput,
 });
+export const newPatientAppointment = newAppointment.pick({ doctorId: true, startsAt: true });
 export const appointmentChanges = newAppointment
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, 'Send at least one field');
@@ -110,8 +111,25 @@ export class DashboardService {
 
   async addAppointment(clinicId: string, body: z.output<typeof newAppointment>): Promise<object> {
     const patient = { name: body.patientName, phone: cleanPhone(body.patientPhone) };
+    return this.book(clinicId, body, () => Promise.resolve(patient));
+  }
+
+  async bookForPatient(
+    clinicId: string,
+    patientId: string,
+    body: z.output<typeof newPatientAppointment>,
+  ): Promise<object> {
+    return this.book(clinicId, body, (sql) => requirePatient(sql, clinicId, patientId));
+  }
+
+  private async book(
+    clinicId: string,
+    body: z.output<typeof newPatientAppointment>,
+    findPatient: (sql: Sql) => Promise<PatientDetails & { id?: string }>,
+  ): Promise<object> {
     return this.orTaken(clinicId, body.doctorId, body.startsAt, () =>
       this.db.writeClinic(clinicId, 'session_expired', async ({ sql, now }) => {
+        const patient = await findPatient(sql);
         const calendar = await loadCalendar(sql, clinicId, now);
         const doctor = activeDoctor(calendar, body.doctorId);
         const reason = reasonFor(calendar, doctor, body.startsAt);

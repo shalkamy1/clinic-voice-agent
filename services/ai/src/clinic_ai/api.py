@@ -48,8 +48,9 @@ class ApiClient:
     async def close(self) -> None:
         await self._http.aclose()
 
-    async def start_call(self, call_id: UUID, clinic_id: UUID) -> Json:
-        return await self._send("PUT", f"/v1/ai/calls/{call_id}", {"clinicId": str(clinic_id)})
+    async def start_call(self, call_id: UUID, clinic_id: UUID, account_id: UUID | None = None) -> Json:
+        body = {"clinicId": str(clinic_id)} | ({"accountId": str(account_id)} if account_id else {})
+        return await self._send("PUT", f"/v1/ai/calls/{call_id}", body)
 
     async def find_times(self, call_id: UUID, body: Json) -> Json:
         return await self._send("POST", f"/v1/ai/calls/{call_id}/availability", body)

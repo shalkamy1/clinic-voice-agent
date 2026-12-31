@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { api } from '@/api/client';
 import type { CallSummary } from '@/api/types';
-import { callbackStatusWords, callOutcome, clock, duration, instantLabel, reasonWords } from '@/lib/words';
-import { timeOf } from '@/lib/time';
+import { callbackStatusWords, callOutcome, duration, instantLabel, reasonWords } from '@/lib/words';
 import { useData } from './dashboard';
 import { PhoneNumber } from './phone-number';
+import { Transcript } from './transcript';
 
 function Outcome({ call }: { call: CallSummary }) {
   const urgent = call.result === 'emergency';
@@ -26,7 +26,7 @@ export function CallsPage() {
         <p className="box px-16 py-8 text-ink-2">
           مفيش مكالمات لسه.{' '}
           <Link href="/patient" className="link">
-            ابدأ واحدة من صفحة المريض
+            ابدأ واحدة من صفحة «كلّم العيادة»
           </Link>
         </p>
       ) : (
@@ -116,29 +116,7 @@ export function CallPage({ id }: { id: string }) {
         <h2 id="transcript" className="mb-12 text-21">
           الكلام المكتوب
         </h2>
-        {transcript.length === 0 ? (
-          <p className="text-ink-2">
-            {call.state === 'in_progress'
-              ? 'المكالمة لسه شغالة. الكلام هيظهر هنا أول ما تخلص.'
-              : 'مفيش كلام محفوظ للمكالمة دي.'}
-          </p>
-        ) : (
-          <ol className="flex flex-col gap-16">
-            {transcript.map((line, index) => (
-              <li key={index}>
-                <p className="flex justify-between gap-8 text-13 text-ink-3">
-                  <span className="font-medium text-ink-2">
-                    {line.speaker === 'caller' ? 'المتصل' : 'موظف الاستقبال الآلي'}
-                  </span>
-                  {clock(timeOf(line.at))}
-                </p>
-                <p dir="auto" className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-                  {line.text}
-                </p>
-              </li>
-            ))}
-          </ol>
-        )}
+        <Transcript call={call} transcript={transcript} caller="المتصل" />
       </section>
     </article>
   );

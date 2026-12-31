@@ -178,7 +178,7 @@ export function useData<T>(
         if (isSessionOver(reason)) return endSession();
         const error = reason instanceof ApiError ? reason : new ApiError('network');
         // The API answered, and asking again would give the same answer.
-        if (error.code === 'not_found' || error.code === 'validation_failed') {
+        if (['not_found', 'validation_failed', 'not_logged_in'].includes(error.code)) {
           reportLoad(key, true);
           return setState({ key, error });
         }

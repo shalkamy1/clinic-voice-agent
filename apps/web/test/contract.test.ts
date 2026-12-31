@@ -29,7 +29,8 @@ beforeEach(async () => {
       ...init,
       headers: { ...(init.headers as Record<string, string>), cookie },
     });
-    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+    const set = response.headers.get('set-cookie')?.split(';')[0];
+    if (set) cookie = [...cookie.split('; ').filter((old) => old.split('=')[0] !== set.split('=')[0]), set].join('; ');
     const sent = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
     checkExchange(init.method ?? 'GET', url, sent, response.status, await response.clone().json());
     return response;
@@ -109,6 +110,49 @@ test('calls, callbacks and totals', async () => {
   expect((await api.stats()).handovers).toBe(2);
 });
 
+test('patients', async () => {
+  await api.startSession();
+  const all = await api.searchPatients({ query: '', status: null, page: 1 });
+  expect([all.total, all.patients.length, all.patients[0]!.name]).toEqual([12, 12, 'أحمد سمير']);
+  expect((await api.searchPatients({ query: 'فاطمه', status: null, page: 1 })).patients.map(({ name }) => name)).toEqual(['فاطمة حسن']);
+  const made = await api.addPatient({ name: 'سمير فؤاد', phone: '٠١٠٠ ٠٠٠ ٠٠٤٤' });
+  expect(made).toMatchObject({ phone: '01000000044', status: 'no_appointment', source: 'dashboard' });
+  const twin = await refusal(api.addPatient({ name: 'سمير فؤاد', phone: '01000000044' }));
+  expect(twin).toMatchObject({ code: 'patient_exists', details: { patientId: made.id } });
+
+  const { doctor } = (await api.settings()).doctors[0]!;
+  let slots: { startsAt: string }[] = [];
+  for (let day = 1; slots.length === 0; day++) ({ slots } = await api.freeTimes({ doctorId: doctor.id, date: addDays(dateOf((await api.session()).now), day) }));
+  const booked = await api.bookForPatient(made.id, { doctorId: doctor.id, startsAt: slots[0]!.startsAt });
+  expect(booked).toMatchObject({ patientId: made.id, patientName: 'سمير فؤاد' });
+  await api.changePatient(made.id, { name: 'سمير فؤاد علي' });
+  await api.addNote(made.id, 'بيفضل بعد المغرب');
+  const page = await api.patient(made.id);
+  expect(page.patient).toMatchObject({ name: 'سمير فؤاد علي', status: 'booked', nextAppointmentAt: booked.startsAt });
+  expect(page.upcoming).toMatchObject([{ id: booked.id, patientName: 'سمير فؤاد علي' }]);
+  expect(page.notes).toMatchObject([{ text: 'بيفضل بعد المغرب', role: 'manager' }]);
+  expect(await code(api.patient(crypto.randomUUID()))).toBe('not_found');
+});
+
+test('the account of a patient', async () => {
+  await api.startSession();
+  expect(await api.account()).toEqual({ account: null });
+  expect(await code(api.accountCalls())).toBe('not_logged_in');
+  const me = { phone: '01000000044', password: 'made-up-password' };
+  const made = await api.register({ name: 'سمير فؤاد', ...me });
+  expect(await api.account()).toEqual(made);
+  expect(await code(api.register({ name: 'سمير فؤاد', ...me }))).toBe('account_exists');
+  await control('callback');
+  await control('chat');
+  const { calls } = await api.accountCalls();
+  expect(calls).toHaveLength(1);
+  expect((await api.accountCall(calls[0]!.id)).transcript).toHaveLength(3);
+  expect(await api.logOut()).toEqual({ account: null });
+  expect(await code(api.accountCalls())).toBe('not_logged_in');
+  for (let i = 0; i < 5; i++) expect(await code(api.logIn({ ...me, password: 'wrong' }))).toBe('wrong_login');
+  expect(await code(api.logIn(me))).toBe('too_many_logins');
+});
+
 test('every setting', async () => {
   const { now } = await api.startSession();
   const { clinic } = await api.settings();
@@ -137,10 +181,12 @@ test('a failing API is told apart from an answer', async () => {
 test('no request of the website was left out', () => {
   expect([...seen].sort()).toEqual(
     [
-      'addDoctor', 'cancelAppointment', 'createAppointment', 'getCall', 'getFreeTimes', 'getSchedule',
-      'getSession', 'getSettings', 'getStats', 'getUpdates', 'listCallbacks', 'listCalls', 'setCallbackStatus',
+      'addDoctor', 'addPatient', 'addPatientNote', 'bookForPatient', 'cancelAppointment', 'createAppointment',
+      'getAccount', 'getAccountCall', 'getCall', 'getFreeTimes', 'getPatient', 'getSchedule', 'getSession',
+      'getSettings', 'getStats', 'getUpdates', 'listAccountCalls', 'listCallbacks', 'listCalls', 'logIn', 'logOut',
+      'register', 'searchPatients', 'setCallbackStatus',
       'setClinic', 'setDoctorHours', 'setHolidays', 'setInsurers', 'setPrices', 'setRole', 'startSession',
-      'updateAppointment', 'updateDoctor',
+      'updateAppointment', 'updateDoctor', 'updatePatient',
     ],
   );
   expect(seen.size).toBe(Object.keys(api).length);

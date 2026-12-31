@@ -97,7 +97,7 @@ function NewEmergency({ callback }: { callback: Callback }) {
   );
 }
 
-function Row({ callback, box = false }: { callback: Callback; box?: boolean }) {
+export function CallbackRow({ callback, box = false }: { callback: Callback; box?: boolean }) {
   const { nowMs } = useDashboard();
   const { change, error } = useStatusChange(callback);
   const urgent = callback.reason === 'emergency';
@@ -150,7 +150,7 @@ export function Emergencies({ callbacks }: { callbacks: Callback[] | undefined }
             callback.status === 'new' ? (
               <NewEmergency key={callback.id} callback={callback} />
             ) : (
-              <Row key={callback.id} callback={callback} box />
+              <CallbackRow key={callback.id} callback={callback} box />
             ),
           )}
         </ul>
@@ -180,7 +180,7 @@ export function CallbackList({ callbacks, failed }: { callbacks: Callback[] | un
         ) : (
           <ul>
             {waiting.map((callback) => (
-              <Row key={callback.id} callback={callback} />
+              <CallbackRow key={callback.id} callback={callback} />
             ))}
           </ul>
         )}
@@ -189,7 +189,7 @@ export function CallbackList({ callbacks, failed }: { callbacks: Callback[] | un
             <summary className="min-h-touch px-16 py-12 text-14 text-ink-2">خلصوا ({done.length})</summary>
             <ul>
               {done.map((callback) => (
-                <Row key={callback.id} callback={callback} />
+                <CallbackRow key={callback.id} callback={callback} />
               ))}
             </ul>
           </details>

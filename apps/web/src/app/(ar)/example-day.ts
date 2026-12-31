@@ -19,6 +19,7 @@ const karim = doctor('karim', 'د. كريم عادل', 'Dr. Karim Adel', 'orthod
 const sara = doctor('sara', 'د. سارة نبيل', 'Dr. Sara Nabil', 'pediatric');
 
 const booked = (who: typeof mona, start: string, end: string, patientName: string, patientPhone: string): Appointment => ({
+  patientId: '',
   id: `${who.id}-${start}`,
   doctorId: who.id,
   doctorNameAr: who.nameAr,

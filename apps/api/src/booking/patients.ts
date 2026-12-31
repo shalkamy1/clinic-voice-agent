@@ -1,4 +1,5 @@
 import { at, type Sql } from '../database';
+import { ApiError } from '../errors';
 import { sameFirstName, sameName } from './names';
 
 /**
@@ -89,4 +90,60 @@ export async function patientAfterChange(
     return id;
   }
   return isCurrent ? id : insertPatient(sql, clinicId, details, 'dashboard', known, now);
+}
+
+export async function requirePatient(sql: Sql, clinicId: string, id: string): Promise<PatientDetails & { id: string }> {
+  const [patient] = await sql.query<PatientDetails & { id: string }>(
+    'SELECT id, name, phone FROM patients WHERE clinic_id = $1 AND id = $2',
+    [clinicId, id],
+  );
+  if (!patient) throw new ApiError('not_found');
+  return patient;
+}
+
+/** The patient that a name and number fit, for a request that must not make a new one. */
+export async function knownPatient(sql: Sql, clinicId: string, name: string | null, phone: string | null) {
+  if (name === null || phone === null) return undefined;
+  return onlyMatch(await onPhone(sql, clinicId, phone), name)?.id;
+}
+
+function refuseTwin(patients: PatientRow[], name: string): void {
+  const twin = patients.find((patient) => sameName(patient.name, name));
+  if (twin) throw new ApiError('patient_exists', { patientId: twin.id });
+}
+
+/** Adds a patient that staff typed, unless the same name and number are already there. */
+export async function addPatient(sql: Sql, clinicId: string, details: PatientDetails, now: number): Promise<string> {
+  const known = await onPhone(sql, clinicId, details.phone);
+  refuseTwin(known, details.name);
+  return insertPatient(sql, clinicId, details, 'dashboard', known, now);
+}
+
+/** Upcoming appointments follow the correction. The others keep what they were booked with. */
+export async function correctPatient(
+  sql: Sql,
+  clinicId: string,
+  id: string,
+  changes: Partial<Record<keyof PatientDetails, string | undefined>>,
+  now: number,
+): Promise<void> {
+  const old = await requirePatient(sql, clinicId, id);
+  const name = changes.name ?? old.name;
+  const phone = changes.phone ?? old.phone;
+  const others = (await onPhone(sql, clinicId, phone)).filter((patient) => patient.id !== id);
+  // Only the spelling of a patient who already had a twin may still be corrected.
+  if (phone !== old.phone || !sameName(name, old.name)) refuseTwin(others, name);
+  if (phone !== old.phone || !sameFirstName(name, old.name)) {
+    await sql.query('UPDATE patients SET possible_duplicate = $3 WHERE clinic_id = $1 AND id = $2', [
+      clinicId,
+      id,
+      others.some((patient) => sameFirstName(patient.name, name)),
+    ]);
+  }
+  await sql.query('UPDATE patients SET name = $3, phone = $4 WHERE clinic_id = $1 AND id = $2', [clinicId, id, name, phone]);
+  await sql.query(
+    `UPDATE appointments SET patient_name = $3, patient_phone = $4
+     WHERE clinic_id = $1 AND patient_id = $2 AND status = 'booked' AND starts_at > $5`,
+    [clinicId, id, name, phone, at(now)],
+  );
 }

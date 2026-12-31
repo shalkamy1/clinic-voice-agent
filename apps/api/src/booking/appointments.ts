@@ -7,6 +7,7 @@ import { endOf, type Booked, type Doctor } from './rules';
 
 export interface Appointment {
   id: string;
+  patientId: string;
   doctorId: string;
   doctorNameAr: string;
   doctorNameEn: string;
@@ -20,6 +21,7 @@ export interface Appointment {
 
 interface AppointmentRow {
   id: string;
+  patient_id: string;
   doctor_id: string;
   doctor_name_ar: string;
   doctor_name_en: string;
@@ -47,6 +49,7 @@ export async function findAppointments(
   );
   return rows.map((row) => ({
     id: row.id,
+    patientId: row.patient_id,
     doctorId: row.doctor_id,
     doctorNameAr: row.doctor_name_ar,
     doctorNameEn: row.doctor_name_en,
@@ -63,17 +66,17 @@ export async function findAppointment(sql: Sql, clinicId: string, id: string): P
   return (await findAppointments(sql, clinicId, 'a.id = $2', [id]))[0];
 }
 
-/** Saves the appointment and, when the patient is not known yet, the patient. */
+/** Saves the appointment. Without an ID the patient is found by name and number, or added. */
 export async function insertAppointment(
   sql: Sql,
   clinicId: string,
   doctor: Doctor,
   start: number,
-  patient: PatientDetails,
+  patient: PatientDetails & { id?: string },
   source: Appointment['source'],
   now: number,
 ): Promise<Appointment> {
-  const patientId = await patientFor(sql, clinicId, patient, source, now);
+  const patientId = patient.id ?? (await patientFor(sql, clinicId, patient, source, now));
   const [row] = await sql.query<{ id: string }>(
     `INSERT INTO appointments (clinic_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, source, patient_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
@@ -117,7 +120,13 @@ export function appointmentSlotDto(appointment: Appointment): object {
   };
 }
 
+/** For the dashboard. */
 export function appointmentDto(appointment: Appointment): object {
+  return { ...callAppointmentDto(appointment), patientId: appointment.patientId };
+}
+
+/** For the AI service, which must not learn that the patient has a record. */
+export function callAppointmentDto(appointment: Appointment): object {
   return {
     id: appointment.id,
     doctorId: appointment.doctorId,

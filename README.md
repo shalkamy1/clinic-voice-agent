@@ -8,6 +8,8 @@ The clinic, the doctors and the patients are made up.
 
 > **This is a demo, not a product for real patients.** It runs on your own computer, takes one voice call at a time, and is not connected to a phone line. It gives no medical advice and can miss an emergency. Before real use it would need tests with real callers, a dentist's review, and the permits that health data needs in your country.
 
+Every patient has a page with their appointments, their calls and the staff's notes. A patient can also make an account with a number and a password: conversations they have while logged in are kept for them, and those of a guest are not.
+
 ## How it works
 
 1. **It hears.** One Gemini model turns the caller's voice into text.
@@ -28,6 +30,7 @@ Rules that do not depend on the model:
 - It takes 6 to 7 seconds to answer when it looks up free times.
 - It can mishear names: "Omar" was heard as "Amr". The name is read back before booking, and the caller can type it.
 - New wordings of an emergency, or of a false claim, can pass the checks.
+- Nobody checks that the number of an account belongs to the person, so an account shows only its own conversations.
 - Reminders, phone numbers and the recorded call are not built.
 
 [The test report](docs/QA_REPORT.md) has the results, the mistakes it made and the open bugs. [The decisions](docs/DECISIONS.md) say why it is built this way.
@@ -100,7 +103,7 @@ Then start it and leave the terminal open:
 uv run python -m clinic_ai.voice_server
 ```
 
-It prints `Ready for calls from http://localhost:3100 on port 3102`. Open the website at exactly that address, go to the page `المريض`, and press `اتصل بالصوت` to speak or `اكتب رسالة` to type. The browser asks for the microphone the first time. Headphones help, so that the microphone does not hear the receptionist. If it does not hear you, choose another microphone from the list in the call: the page warns when no voice comes in. In a spoken call you can also type, for example a number that was misheard. The call shows on the calls page, and a booking shows on the schedule without a refresh.
+It prints `Ready for calls from http://localhost:3100 on port 3102`. Open the website at exactly that address, go to the page `كلّم العيادة`, and press `اتصل بالصوت` to speak or `اكتب رسالة` to type. The browser asks for the microphone the first time. Headphones help, so that the microphone does not hear the receptionist. If it does not hear you, choose another microphone from the list in the call: the page warns when no voice comes in. In a spoken call you can also type, for example a number that was misheard. The call shows on the calls page, and a booking shows on the schedule without a refresh.
 
 One visitor gets 2 calls a day, and everyone together 10. To try more, raise `CALLS_PER_VISITOR_PER_DAY` and `CALLS_PER_DAY` in `apps/api/.env` and start the API again.
 

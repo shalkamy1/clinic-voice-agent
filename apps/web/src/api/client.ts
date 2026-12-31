@@ -1,4 +1,7 @@
 import type {
+  Account,
+  AccountCall,
+  AccountCallDetail,
   Appointment,
   AppointmentChange,
   Callback,
@@ -12,8 +15,18 @@ import type {
   FreeTimes,
   Holiday,
   Insurer,
+  LogIn,
+  NewAccount,
   NewAppointment,
   NewDoctor,
+  NewPatient,
+  Patient,
+  PatientBooking,
+  PatientChange,
+  PatientDetail,
+  PatientNote,
+  PatientPage,
+  PatientSearch,
   Price,
   Role,
   Schedule,
@@ -89,6 +102,26 @@ export const api = {
   changeAppointment: (id: string, change: AppointmentChange) =>
     send<Appointment>('PATCH', `/appointments/${id}`, change),
   cancelAppointment: (id: string) => send<Appointment>('POST', `/appointments/${id}/cancel`),
+
+  /** A search is sent in the body, so that names never get into an address or a log. */
+  searchPatients: (search: PatientSearch, signal?: AbortSignal) =>
+    send<PatientPage>('POST', '/patients/search', search, signal),
+  patient: (id: string, signal?: AbortSignal) =>
+    send<PatientDetail>('GET', `/patients/${encodeURIComponent(id)}`, undefined, signal),
+  addPatient: (patient: NewPatient) => send<Patient>('POST', '/patients', patient),
+  changePatient: (id: string, change: PatientChange) => send<Patient>('PATCH', `/patients/${id}`, change),
+  bookForPatient: (id: string, booking: PatientBooking) =>
+    send<Appointment>('POST', `/patients/${id}/appointments`, booking),
+  addNote: (id: string, text: string) => send<PatientNote>('POST', `/patients/${id}/notes`, { text }),
+
+  account: (signal?: AbortSignal) => send<{ account: Account | null }>('GET', '/account', undefined, signal),
+  register: (account: NewAccount) => send<{ account: Account | null }>('POST', '/account', account),
+  logIn: (login: LogIn) => send<{ account: Account | null }>('POST', '/account/login', login),
+  logOut: () => send<{ account: Account | null }>('POST', '/account/logout'),
+  accountCalls: (signal?: AbortSignal) =>
+    send<{ calls: AccountCall[] }>('GET', '/account/calls', undefined, signal),
+  accountCall: (id: string, signal?: AbortSignal) =>
+    send<AccountCallDetail>('GET', `/account/calls/${encodeURIComponent(id)}`, undefined, signal),
 
   calls: (signal?: AbortSignal) => send<{ calls: CallSummary[] }>('GET', '/calls', undefined, signal),
   call: (id: string, signal?: AbortSignal) =>

@@ -110,7 +110,7 @@ describe('the end after 24 hours', () => {
     await api.cleanUp();
     for (const table of [
       'clinics', 'doctors', 'working_hours', 'holidays', 'prices', 'insurers',
-      'calls', 'appointments', 'proposals', 'callbacks', 'patients',
+      'calls', 'appointments', 'proposals', 'callbacks', 'patients', 'patient_notes', 'patient_accounts',
     ]) {
       expect([table, await api.count(table)]).toEqual([table, 0]);
     }

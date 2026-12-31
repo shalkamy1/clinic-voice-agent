@@ -48,7 +48,7 @@ export function text(min: number, max: number) {
     .refine((value) => characters(value) >= min && characters(value) <= max, `Must have ${min} to ${max} characters`);
 }
 
-function trimmed(min: number, max: number) {
+export function trimmed(min: number, max: number) {
   return z
     .string()
     .transform((value) => storable(value).trim())
@@ -71,13 +71,18 @@ export const instant = z.string().transform((value, context) => {
 
 export const idPipe = new SchemaPipe(id);
 
-/** The saved form of an Egyptian mobile number, or null. */
-export function readPhone(input: string): string | null {
-  const cleaned = storable(input)
+/** A number, or a part of one, as it is dialled inside Egypt. */
+export function dialled(input: string): string {
+  return storable(input)
     .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
     .replace(/[\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
     .replace(/[\s\p{Pd}\u2212()[\]{}]/gu, '')
-    .replace(/^(?:\+20|0020|20)(?=[0-9]{10}$)/, '0');
+    .replace(/^(?:\+20|0020|20(?=[0-9]{10}$))/, '0');
+}
+
+/** The saved form of an Egyptian mobile number, or null. */
+export function readPhone(input: string): string | null {
+  const cleaned = dialled(input);
   return /^01[0125][0-9]{8}$/.test(cleaned) ? cleaned : null;
 }
 

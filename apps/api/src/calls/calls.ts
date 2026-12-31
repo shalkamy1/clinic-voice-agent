@@ -48,13 +48,18 @@ export interface CallbackRow {
   created_at: number;
 }
 
+export function callState(call: Pick<CallHead, 'ended_at' | 'deadline_at'>, now: number): string {
+  if (call.ended_at !== null) return 'ended';
+  return now >= call.deadline_at + LOST_AFTER ? 'lost' : 'in_progress';
+}
+
 export function callDto(call: CallHead, now: number): object {
   return {
     id: call.id,
     startedAt: formatInstant(call.started_at),
     endedAt: call.ended_at === null ? null : formatInstant(call.ended_at),
     durationSeconds: call.ended_at === null ? null : Math.round((call.ended_at - call.started_at) / 1000),
-    state: call.ended_at !== null ? 'ended' : now >= call.deadline_at + LOST_AFTER ? 'lost' : 'in_progress',
+    state: callState(call, now),
     result: call.result,
     summary: call.summary,
   };

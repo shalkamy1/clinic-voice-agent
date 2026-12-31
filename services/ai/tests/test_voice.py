@@ -7,8 +7,9 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from fake_api import SERVICE_KEY, FakeApi
 from scripted import Chat, ScriptedModel, Step, start_chat, use
@@ -21,7 +22,7 @@ from clinic_ai.ears import Heard, HearingError, SpeechMeter, arabic_letters
 from clinic_ai.mouth import SpeakingError, differs, strays
 from clinic_ai.receptionist import EndReason, Json
 from clinic_ai.voice import VoiceCall, is_echo, number_is_unfinished
-from clinic_ai.voice_server import VoiceServer, visitor_cookie
+from clinic_ai.voice_server import Caller, VoiceServer, find_caller, known_cookies
 
 FIND = use(
     "find_times", doctor="d1", day_kind="tomorrow", time_kind="clock", hour=5, minute=30, part="evening"
@@ -310,6 +311,7 @@ def test_the_end_of_speech_is_noticed() -> None:
 # --- The server ---
 
 SITE = "http://localhost:3100"
+ACCOUNT = uuid4()
 
 
 class Running:
@@ -324,8 +326,10 @@ class Running:
 async def server() -> Any:
     api = FakeApi()
 
-    async def find(cookie: str) -> UUID | None:
-        return UUID(str(api.clinic_id)) if cookie == "mine" else None
+    async def find(cookies: dict[str, str]) -> Caller | None:
+        if cookies.get("cvr_visitor") != "mine":
+            return None
+        return Caller(UUID(str(api.clinic_id)), ACCOUNT if cookies.get("cvr_patient") == "mona" else None)
 
     client = ApiClient("http://api.test", SERVICE_KEY, transport=api.transport(), retry_wait=0)
     voices = VoiceServer(client, find, lambda: ScriptedModel(FIND, BOOK), Ears, Mouth)
@@ -408,5 +412,40 @@ async def test_another_website_cannot_call(server: Running) -> None:
 
 
 def test_a_broken_cookie_is_no_cookie() -> None:
-    assert visitor_cookie(None) is None
-    assert visitor_cookie("other=1") is None
+    assert known_cookies(None) == {}
+    assert known_cookies("other=1; cvr_visitor=a.b; cvr_patient=") == {"cvr_visitor": "a.b"}
+
+
+async def test_only_a_logged_in_patient_is_named_when_the_call_starts(server: Running) -> None:
+    clinic = str(server.api.clinic_id)
+    for cookie, sent in (
+        ("cvr_visitor=mine", {"clinicId": clinic}),
+        ("cvr_visitor=mine; cvr_patient=mona", {"clinicId": clinic, "accountId": str(ACCOUNT)}),
+    ):
+        async with server.open("/chat", cookie=cookie) as page:
+            await read_until(page, "ready")
+            await page.send(json.dumps({"type": "hangup"}))
+            await read_until(page, "ended")
+        assert server.api.sent("startCall")[-1] == sent
+
+
+async def test_the_api_says_who_calls() -> None:
+    account: Json | None = None
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "cvr_visitor=mine" not in request.headers["Cookie"]:
+            return httpx.Response(401, json={})
+        if request.url.path == "/v1/session":
+            return httpx.Response(200, json={"clinicId": str(ACCOUNT)})
+        assert (request.url.path, "cvr_patient=p" in request.headers["Cookie"]) == ("/v1/account", True)
+        return httpx.Response(200, json={"account": account})
+
+    async def find(**cookies: str) -> Caller | None:
+        return await find_caller("http://api.test", cookies, httpx.MockTransport(answer))
+
+    assert await find() is None
+    assert await find(cvr_visitor="ended") is None
+    assert await find(cvr_visitor="mine") == Caller(ACCOUNT, None)
+    assert await find(cvr_visitor="mine", cvr_patient="p") == Caller(ACCOUNT, None)
+    account = {"id": str(ACCOUNT)}
+    assert await find(cvr_visitor="mine", cvr_patient="p") == Caller(ACCOUNT, ACCOUNT)

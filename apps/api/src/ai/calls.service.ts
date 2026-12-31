@@ -25,6 +25,7 @@ import { specialtyCode } from '../settings/settings.service';
 import { addDays, cairoDate, formatInstant, fromWall } from '../time/cairo';
 import { characters, cleanPhone, id, instant, personName, phoneInput, readPhone, storable, text } from '../validation';
 import { nameMatches } from '../booking/names';
+import { knownPatient } from '../booking/patients';
 
 /** How long after its deadline a call still accepts everything. */
 const GRACE = 15_000;
@@ -32,7 +33,7 @@ const MAX_FAILED_SEARCHES = 3;
 const CALLBACK_SUMMARY_LIMIT = 1000;
 const USAGE_LOCK = 1;
 
-export const startBody = z.strictObject({ clinicId: id });
+export const startBody = z.strictObject({ clinicId: id, accountId: id.optional() });
 export const timesBody = z
   .strictObject({ doctorId: id.optional(), specialty: specialtyCode.optional(), when })
   .refine((body) => (body.doctorId === undefined) !== (body.specialty === undefined), {
@@ -97,7 +98,10 @@ export class CallsService {
     });
   }
 
-  async start(callId: string, { clinicId }: z.output<typeof startBody>): Promise<{ created: boolean; body: object }> {
+  async start(
+    callId: string,
+    { clinicId, accountId }: z.output<typeof startBody>,
+  ): Promise<{ created: boolean; body: object }> {
     return this.db.writeClinic(clinicId, 'clinic_not_found', async ({ sql, now, unchanged }) => {
       const [existing] = await sql.query<CallRow>('SELECT * FROM calls WHERE id = $1', [callId]);
       if (existing) {
@@ -108,9 +112,10 @@ export class CallsService {
 
       await this.useOneCall(sql, clinicId, now);
       const [call] = await sql.query<CallRow>(
-        `INSERT INTO calls (id, clinic_id, started_at, deadline_at) VALUES ($1, $2, $3, $4)
+        `INSERT INTO calls (id, clinic_id, started_at, deadline_at, account_id)
+         VALUES ($1, $2, $3, $4, (SELECT id FROM patient_accounts WHERE clinic_id = $2 AND id = $5))
          ON CONFLICT (id) DO NOTHING RETURNING *`,
-        [callId, clinicId, at(now), at(now + this.config.callMaxSeconds * 1000)],
+        [callId, clinicId, at(now), at(now + this.config.callMaxSeconds * 1000), accountId],
       );
       // Another clinic copy took the ID after the check above. Calls of one copy take turns.
       if (!call) throw new ApiError('call_id_taken');
@@ -226,6 +231,8 @@ export class CallsService {
          RETURNING *`,
         [call.clinic_id, callId, body.reason, usableName, readPhone(body.phone ?? ''), summary, at(now)],
       );
+      const patientId = await knownPatient(sql, call.clinic_id, callback!.name, callback!.phone);
+      await sql.query('UPDATE callbacks SET patient_id = $2 WHERE id = $1', [callback!.id, patientId]);
       if (callback!.reason === 'emergency') await supersedePending(sql, callId);
       return { created: !before, body: callbackDto(callback!) };
     });

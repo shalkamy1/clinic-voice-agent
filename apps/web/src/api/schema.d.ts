@@ -171,6 +171,195 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/patients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a patient by hand */
+        post: operations["addPatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/patients/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Patients by name, 50 on a page. Changes nothing
+         * @description A POST, so that names and numbers are never part of an address. A query of digits looks in the phone numbers. Any other query gives the patients whose name holds every word of it.
+         */
+        post: operations["searchPatients"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/patients/{patientId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        /** One patient with everything that belongs to them */
+        get: operations["getPatient"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct the name or number
+         * @description Upcoming appointments get the correction too. Earlier and cancelled ones keep the name and number they were booked with.
+         */
+        patch: operations["updatePatient"];
+        trace?: never;
+    };
+    "/v1/patients/{patientId}/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Book for a known patient, with the name and number of their record */
+        post: operations["bookForPatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/patients/{patientId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add an office note, saved with the present role. Not for medical information */
+        post: operations["addPatientNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is logged in. Null for a guest */
+        get: operations["getAccount"];
+        put?: never;
+        /**
+         * A patient makes an account and is logged in. The number is not checked
+         * @description Nobody proves that the number is theirs, so an account never shows anything from before it or from outside it. It lives in the visitor's clinic copy and is deleted with it.
+         */
+        post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Log a patient in. Five wrong passwords close the account for 15 minutes */
+        post: operations["logIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Be a guest again */
+        post: operations["logOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The conversations of the logged-in patient, newest first */
+        get: operations["listAccountCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/calls/{callId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                callId: components["parameters"]["CallId"];
+            };
+            cookie?: never;
+        };
+        /** What was said in one of them */
+        get: operations["getAccountCall"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/calls": {
         parameters: {
             query?: never;
@@ -587,16 +776,26 @@ export interface components {
         CallbackStatus: "new" | "called" | "done";
         /** @enum {string} */
         CallbackReason: "caller_asked" | "angry" | "emergency" | "not_understood" | "unanswered_question" | "other";
+        /**
+         * @description Worked out by the API. The first that fits: an open callback, an upcoming appointment, neither
+         * @enum {string}
+         */
+        PatientStatus: "needs_follow_up" | "booked" | "no_appointment";
+        /**
+         * @description Who created it
+         * @enum {string}
+         */
+        Source: "ai" | "dashboard" | "seed";
         /** @enum {string} */
         UnavailableReason: "past" | "too_far" | "holiday" | "doctor_off" | "outside_hours" | "not_a_start_time" | "taken";
         /** @enum {string} */
-        ErrorCode: "validation_failed" | "invalid_phone" | "no_session" | "session_expired" | "bad_service_key" | "manager_only" | "not_found" | "clinic_not_found" | "call_not_found" | "slot_unavailable" | "same_slot" | "appointment_changed" | "appointment_in_past" | "appointment_cancelled" | "doctor_has_appointments" | "call_id_taken" | "call_ended" | "emergency_call" | "confirm_needs_new_turn" | "proposal_closed" | "proposal_expired" | "visitor_limit_reached" | "daily_limit_reached" | "too_many_searches" | "internal_error" | "demo_full";
+        ErrorCode: "validation_failed" | "invalid_phone" | "no_session" | "session_expired" | "bad_service_key" | "manager_only" | "not_found" | "clinic_not_found" | "call_not_found" | "slot_unavailable" | "same_slot" | "appointment_changed" | "appointment_in_past" | "appointment_cancelled" | "doctor_has_appointments" | "patient_exists" | "account_exists" | "wrong_login" | "not_logged_in" | "too_many_logins" | "call_id_taken" | "call_ended" | "emergency_call" | "confirm_needs_new_turn" | "proposal_closed" | "proposal_expired" | "visitor_limit_reached" | "daily_limit_reached" | "too_many_searches" | "internal_error" | "demo_full";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];
                 /** @description English, for developers */
                 message: string;
-                /** @description validation_failed has fields. slot_unavailable has reason and alternatives. visitor_limit_reached and daily_limit_reached have resetsAt. Others have no details. */
+                /** @description validation_failed has fields. slot_unavailable has reason and alternatives. visitor_limit_reached, daily_limit_reached and too_many_logins have resetsAt. patient_exists has patientId. Others have no details. */
                 details?: {
                     fields?: {
                         /** @example hours.0.end */
@@ -606,6 +805,7 @@ export interface components {
                     reason?: components["schemas"]["UnavailableReason"];
                     alternatives?: components["schemas"]["Slot"][];
                     resetsAt?: components["schemas"]["Instant"];
+                    patientId?: components["schemas"]["Id"];
                 };
             };
         };
@@ -688,6 +888,7 @@ export interface components {
         };
         Appointment: {
             id: components["schemas"]["Id"];
+            patientId: components["schemas"]["Id"];
             doctorId: components["schemas"]["Id"];
             doctorNameAr: string;
             doctorNameEn: string;
@@ -697,11 +898,64 @@ export interface components {
             endsAt: components["schemas"]["Instant"];
             /** @enum {string} */
             status: "booked" | "cancelled";
-            /**
-             * @description Who created it
-             * @enum {string}
-             */
-            source: "ai" | "dashboard" | "seed";
+            source: components["schemas"]["Source"];
+        };
+        /** @description What the AI service gets. It never learns which record the patient has */
+        CallAppointment: {
+            id: components["schemas"]["Id"];
+            doctorId: components["schemas"]["Id"];
+            doctorNameAr: string;
+            doctorNameEn: string;
+            patientName: string;
+            patientPhone: components["schemas"]["Phone"];
+            startsAt: components["schemas"]["Instant"];
+            endsAt: components["schemas"]["Instant"];
+            /** @enum {string} */
+            status: "booked" | "cancelled";
+            source: components["schemas"]["Source"];
+        };
+        Patient: {
+            id: components["schemas"]["Id"];
+            name: string;
+            phone: components["schemas"]["Phone"];
+            source: components["schemas"]["Source"];
+            createdAt: components["schemas"]["Instant"];
+            status: components["schemas"]["PatientStatus"];
+            /** @description Shares the number and first name with another patient */
+            possibleDuplicate: boolean;
+            nextAppointmentAt: components["schemas"]["Instant"] | null;
+            /** @description The latest that has started and was not cancelled */
+            lastAppointmentAt: components["schemas"]["Instant"] | null;
+        };
+        Account: {
+            id: components["schemas"]["Id"];
+            name: string;
+            phone: components["schemas"]["Phone"];
+        };
+        AccountCall: {
+            id: components["schemas"]["Id"];
+            startedAt: components["schemas"]["Instant"];
+            state: components["schemas"]["CallState"];
+            result: components["schemas"]["CallResult"];
+        };
+        PatientNote: {
+            id: components["schemas"]["Id"];
+            text: string;
+            role: components["schemas"]["Role"];
+            createdAt: components["schemas"]["Instant"];
+        };
+        PatientDetail: {
+            patient: components["schemas"]["Patient"];
+            /** @description Booked and not started, soonest first */
+            upcoming: components["schemas"]["Appointment"][];
+            /** @description Started or cancelled, newest first */
+            earlier: components["schemas"]["Appointment"][];
+            /** @description Calls that changed one of the appointments, or asked for one of the callbacks. Newest first */
+            calls: components["schemas"]["CallSummary"][];
+            /** @description Those that are not done, newest first */
+            callbacks: components["schemas"]["Callback"][];
+            /** @description Newest first */
+            notes: components["schemas"]["PatientNote"][];
         };
         TranscriptLine: {
             /** @enum {string} */
@@ -902,6 +1156,26 @@ export interface components {
                 "application/json": components["schemas"]["Appointment"];
             };
         };
+        /** @description The patient as saved */
+        Patient: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Patient"];
+            };
+        };
+        /** @description Who is logged in now */
+        Account: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    account: components["schemas"]["Account"] | null;
+                };
+            };
+        };
         /** @description The callback request as saved */
         Callback: {
             headers: {
@@ -939,6 +1213,7 @@ export interface components {
     parameters: {
         AppointmentId: components["schemas"]["Id"];
         CallId: components["schemas"]["Id"];
+        PatientId: components["schemas"]["Id"];
         DoctorId: components["schemas"]["Id"];
     };
     requestBodies: never;
@@ -1165,6 +1440,273 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["Appointment"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: components["schemas"]["PersonName"];
+                    phone: components["schemas"]["PhoneInput"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Patient"];
+            default: components["responses"]["Error"];
+        };
+    };
+    searchPatients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Empty for every patient */
+                    query: string;
+                    /** @description Null for every status */
+                    status: components["schemas"]["PatientStatus"] | null;
+                    page: number;
+                };
+            };
+        };
+        responses: {
+            /** @description One page. Empty after the last one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        patients: components["schemas"]["Patient"][];
+                        /** @description On all pages together */
+                        total: number;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The patient */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updatePatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: components["schemas"]["PersonName"];
+                    phone?: components["schemas"]["PhoneInput"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Patient"];
+            default: components["responses"]["Error"];
+        };
+    };
+    bookForPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    doctorId: components["schemas"]["Id"];
+                    startsAt: components["schemas"]["Instant"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Appointment"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addPatientNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The note as saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientNote"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Account"];
+            default: components["responses"]["Error"];
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: components["schemas"]["PersonName"];
+                    phone: components["schemas"]["PhoneInput"];
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Account"];
+            default: components["responses"]["Error"];
+        };
+    };
+    logIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    phone: components["schemas"]["PhoneInput"];
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Account"];
+            default: components["responses"]["Error"];
+        };
+    };
+    logOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Account"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listAccountCalls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only those that were started while logged in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        calls: components["schemas"]["AccountCall"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccountCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                callId: components["parameters"]["CallId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Without the clinic's own summary, reasons and requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        call: components["schemas"]["AccountCall"];
+                        transcript: components["schemas"]["TranscriptLine"][];
+                    };
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -1459,6 +2001,8 @@ export interface operations {
             content: {
                 "application/json": {
                     clinicId: components["schemas"]["Id"];
+                    /** @description The logged-in patient. Left out for a guest. One that is not in this clinic copy counts as a guest */
+                    accountId?: components["schemas"]["Id"];
                 };
             };
         };
@@ -1613,7 +2157,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         kind: components["schemas"]["ProposalKind"];
-                        appointment: components["schemas"]["Appointment"];
+                        appointment: components["schemas"]["CallAppointment"];
                         labelAr: string;
                         labelEn: string;
                     };

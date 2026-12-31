@@ -67,6 +67,66 @@ for (const width of SIZES) {
       shot('schedule-holiday', width);
     });
 
+    it('patients', () => {
+      cy.openClinic();
+      cy.visit('/patients');
+      cy.contains('ul a', 'أحمد سمير');
+      shot('patients', width);
+      cy.get('#patient-search').type('مش موجود');
+      cy.contains('مفيش مريض بالبحث ده');
+      shot('patients-none', width);
+      cy.contains('button', 'مريض جديد').click();
+      cy.checkPage();
+      cy.screenshot(`patient-form-${width}`, { capture: 'viewport', overwrite: true });
+      cy.contains('dialog label', 'اسم المريض').next('input').type('عبد الرحمن محمد عبد العزيز السيد الشرقاوي');
+      cy.contains('dialog label', 'رقم الموبايل').next('input').type('01000000044');
+      cy.contains('dialog button', 'ضيف المريض').click();
+      cy.contains('h1', 'عبد الرحمن محمد');
+      cy.contains('مفيش ملاحظات لسه');
+      shot('patient-empty', width);
+
+      cy.request('/api/v1/session').its('body.now').then((now: string) => {
+        const day = new Date(`${now.slice(0, 10)}T00:00:00Z`);
+        day.setUTCDate(day.getUTCDate() + (new Date(day.getTime() + 86_400_000).getUTCDay() === 5 ? 2 : 1));
+        cy.mock('booking', { date: day.toISOString().slice(0, 10) });
+      });
+      cy.mock('callback');
+      cy.request('POST', '/api/v1/patients', { name: 'نادية علي', phone: '01000000014' });
+      cy.request('POST', '/api/v1/patients', { name: 'نادية حسن', phone: '01000000014' }).its('body.id').then((id: string) => {
+        cy.request('POST', `/api/v1/patients/${id}/notes`, { text: 'بتفضل مواعيد بعد المغرب، وكلموها على الواتساب قبل الميعاد بيوم.' });
+        cy.visit(`/patients/${id}`);
+      });
+      cy.contains('ممكن يكون نفس الشخص');
+      cy.contains('h2', 'مستني مكالمة');
+      shot('patient-request', width);
+      cy.visit('/patients');
+      cy.get('#patient-search').type('رانيا');
+      cy.contains('ul a', 'رانيا عادل').click();
+      cy.contains('section', 'المكالمات').contains('a', 'اتحجز ميعاد');
+      shot('patient', width);
+    });
+
+    it('the account of a patient', () => {
+      cy.openClinic();
+      cy.visit('/patient');
+      cy.contains('داخل كضيف');
+      shot('call-guest', width);
+      cy.contains('button', 'اعمل حساب').click();
+      cy.contains('dialog label', 'اسمك').next('input').type('منى أحمد');
+      cy.contains('dialog label', 'رقم الموبايل').next('input').type('01000000044');
+      cy.contains('dialog label', 'الباسورد').next('input').type('made-up-password');
+      cy.checkPage();
+      cy.screenshot(`account-form-${width}`, { capture: 'viewport', overwrite: true });
+      cy.contains('dialog button', 'اعمل الحساب').click();
+      cy.contains('لسه مفيش محادثات محفوظة');
+      cy.mock('chat');
+      cy.contains('ul a', 'سأل واترد عليه', { timeout: 8000 });
+      shot('call-account', width);
+      cy.contains('ul a', 'سأل واترد عليه').click();
+      cy.contains('li', 'إنت').should('contain', 'سألت عن سعر الكشف');
+      shot('history', width);
+    });
+
     it('calls, totals and settings', () => {
       cy.openClinic();
       cy.visit('/calls');

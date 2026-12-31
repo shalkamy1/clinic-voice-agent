@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import {
-  appointmentDto,
+  callAppointmentDto,
   asBooked,
   findAppointment,
   insertAppointment,
@@ -285,5 +285,5 @@ async function findProposal(sql: Sql, callId: string, proposalId: string): Promi
 
 function confirmedDto(kind: ProposalKind, appointment: Appointment): object {
   const label = momentLabel(appointment.start);
-  return { kind, appointment: appointmentDto(appointment), labelAr: label.ar, labelEn: label.en };
+  return { kind, appointment: callAppointmentDto(appointment), labelAr: label.ar, labelEn: label.en };
 }

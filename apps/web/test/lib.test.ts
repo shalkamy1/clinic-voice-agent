@@ -11,7 +11,7 @@ const doctor = (id: string, appointmentMinutes: number, active = true): Doctor =
   id, nameAr: id, nameEn: id, specialty: 'general', appointmentMinutes, active,
 });
 const booking = (doctorId: string, start: string, end: string, date = '2026-12-28'): Appointment => ({
-  id: `${doctorId}-${start}`, doctorId, doctorNameAr: '', doctorNameEn: '', patientName: 'أحمد سمير',
+  patientId: 'p', id: `${doctorId}-${start}`, doctorId, doctorNameAr: '', doctorNameEn: '', patientName: 'أحمد سمير',
   patientPhone: '01000000001', startsAt: `${date}T${start}:00+02:00`,
   endsAt: `${end === '00:00' ? addDays(date, 1) : date}T${end}:00+02:00`, status: 'booked', source: 'seed',
 });

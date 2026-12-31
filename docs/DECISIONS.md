@@ -31,6 +31,7 @@ Choices made for stage 1, with the reason. Details are in `ARCHITECTURE.md`.
 | D-23 | Hearing, thinking and speaking are three separate steps | A model that hears and speaks by itself cannot be checked before it speaks. As text, every sentence passes the same checks as in the typed chat |
 | D-24 | `gemini-4-live` reads the sentences, not the text-to-speech model | Its first sound came after about 1 second, against 3.5 to 17 for `gemini-3.8-flash-lite-tts`. It could say something else, so what it said is compared with the text |
 | D-25 | The browser talks straight to the AI service on the owner's computer, without LiveKit | No new account and nothing to deploy. A public demo needs LiveKit or a server, and the country check |
+| D-26 | A patient's account is a mobile number and a password, with no code sent to the phone | A code costs money. Without it anyone can write any number, so an account shows only the conversations held while logged in to it, never what the clinic has on that number. The clinic itself still sees every call |
 
 ## Open, for the owner
 

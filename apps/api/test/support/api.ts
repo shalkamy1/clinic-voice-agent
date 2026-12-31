@@ -151,9 +151,9 @@ export class Visitor {
     return (await this.get('/updates')).body.revision as number;
   }
 
-  async startCall(): Promise<TestCall> {
+  async startCall(accountId?: string): Promise<TestCall> {
     const id = randomUUID();
-    const { status, body } = await this.api.ai('PUT', id, { clinicId: this.clinicId });
+    const { status, body } = await this.api.ai('PUT', id, { clinicId: this.clinicId, accountId });
     if (status !== 201) throw new Error(`The call did not start: ${JSON.stringify(body)}`);
     return new TestCall(this, id);
   }

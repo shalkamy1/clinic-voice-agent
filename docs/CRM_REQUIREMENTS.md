@@ -2,7 +2,7 @@
 
 The receptionist already books, moves and cancels appointments. This phase remembers the patient behind each appointment: one record per patient, whether they came, and what the staff still have to do for them.
 
-- **Status:** draft 0.1, for review. Nothing here is built yet.
+- **Status:** draft 0.2. Steps 1 and 2 of section 7 are built, and the patient account (3.5).
 - **Builds on:** `REQUIREMENTS.md`. Its rules R-1 to R-9 and its limits still apply.
 - **Purpose:** still a demo with made-up patients, on free services only.
 - **Priorities:** Must, Should and Could mean the same as in `REQUIREMENTS.md`.
@@ -100,6 +100,19 @@ These add to R-1 to R-9. If a requirement conflicts with a rule, the rule wins.
 | FR-AIP-3 | The caller is never told that a record exists, that others share the number, or that an appointment was missed. | Must |
 | FR-AIP-4 | A call with no match is kept in the calls list, without creating a patient. | Must |
 
+### 3.5 The patient's account (FR-ACC)
+
+Asked for by the owner. The number is not checked, because that needs paid SMS or a code from the clinic.
+
+| ID | Requirement | Priority |
+| --- | --- | --- |
+| FR-ACC-1 | Everyone starts as a guest and can call or type at once, as today. The page says that a guest's conversations are not kept for them. | Must |
+| FR-ACC-2 | A patient makes an account with a name, a mobile number and a password, and logs in with the number and password. One account per number. | Must |
+| FR-ACC-3 | A logged-in patient sees the conversations they had while logged in, with what was said. Not earlier ones, not those of a guest, and nothing else the clinic has on that number: anyone can write any number. | Must |
+| FR-ACC-4 | Passwords are saved only as a salted hash. Five wrong ones close the account for 15 minutes. | Must |
+| FR-ACC-5 | The account is deleted with the clinic copy. The form asks for made-up details and a password that is not used elsewhere. | Must |
+| FR-ACC-6 | The clinic sees every conversation, as today. One from an account also shows on the page of the patient with the same number and full name. | Must |
+
 ---
 
 ## 4. How it works
@@ -135,6 +148,8 @@ The first line that fits is the one shown.
 | Attended | The last marked appointment was attended |
 | New | None of the above |
 
+Until attendance exists (step 3), the last three show as one: no upcoming appointment.
+
 ### 4.3 Database changes
 
 | Table | Change |
@@ -143,10 +158,12 @@ The first line that fits is the one shown.
 | `patient_notes` | New |
 | `tasks` | New. At most one task for each missed appointment, enforced by the database |
 | `appointments` | Add `patient_id` and `attendance` (empty, attended or missed). Keep the name and phone |
-| `calls`, `callbacks` | Add an optional `patient_id` |
+| `callbacks` | Add an optional `patient_id` |
+| `patient_accounts` | New. Never linked to `patients` |
+| `calls` | Add an optional `account_id`. The patient is found through the confirmed proposals, so a call about two children belongs to both |
 
 - Attendance is a separate column. `status` stays `booked` or `cancelled`, because the constraint that stops double booking covers only `booked` rows.
-- Each step adds its own migration file. `002` adds `patients` and `appointments.patient_id`, and gives appointments already saved a patient by the rule in 4.1. Notes, tasks, attendance and the links from calls and callbacks come with the steps that use them.
+- Each step adds its own migration file. `002` adds `patients` and `appointments.patient_id`, and gives appointments already saved a patient by the rule in 4.1. `003` adds notes, accounts and the links from calls and callbacks. Tasks and attendance come with step 3.
 - Every link includes the clinic, as the current tables do, so a row cannot point to a patient in another copy.
 
 ### 4.4 Screens
@@ -156,7 +173,7 @@ The first line that fits is the one shown.
 | Patients | New, at `/patients`: a list and a page for each patient |
 | Follow-up | New, at `/follow-up`: callbacks move here from the calls page |
 | Schedule | Add attended and missed to an appointment, and a link to the patient |
-| Try a call | The current page at `/patient`, called "المريض", gets another name so nobody mixes it up with "المرضى" |
+| Call the clinic | The page at `/patient` is now "كلّم العيادة", so nobody mixes it up with "المرضى". It stands apart from the staff's sections, and holds the patient's account |
 
 The receptionist and the manager can do everything here, except merging and deleting, which need the manager. As in version 1, the role only shows how the product works (D-6).
 

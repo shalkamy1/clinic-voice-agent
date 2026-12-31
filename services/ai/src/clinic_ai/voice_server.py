@@ -1,7 +1,8 @@
 """Calls from the website, spoken or typed: uv run python -m clinic_ai.voice_server
 
 The page opens a WebSocket on this computer, on /voice or /chat. For a spoken call it sends the microphone
-as 16 kHz PCM and gets 24 kHz PCM back. docs/ARCHITECTURE.md has the messages. No sound is saved. The clinic comes from the visitor's cookie, so a page cannot name someone else's.
+as 16 kHz PCM and gets 24 kHz PCM back. docs/ARCHITECTURE.md has the messages. No sound is saved. The clinic
+and the patient come from the visitor's cookies, so a page cannot name someone else's.
 """
 
 import asyncio
@@ -11,6 +12,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, suppress
+from dataclasses import dataclass
 from http.cookies import CookieError, SimpleCookie
 from uuid import UUID
 
@@ -28,47 +30,68 @@ from .mouth import Mouth
 from .receptionist import EndReason, Json, Receptionist
 from .voice import VoiceCall
 
-COOKIE = "cvr_visitor"
+VISITOR = "cvr_visitor"
+PATIENT = "cvr_patient"
 # A tenth of a second of sound is 3,200 bytes.
 MAX_MESSAGE_BYTES = 32_768
 MAX_TYPED = 500
 
-FindClinic = Callable[[str], Awaitable[UUID | None]]
 Send = Callable[[Json], Awaitable[None]]
 
 
-async def clinic_of(api_url: str, cookie: str) -> UUID | None:
-    """The clinic copy of this visitor, or None when there is none."""
-    async with httpx.AsyncClient(base_url=api_url, timeout=5.0) as http:
+@dataclass(frozen=True)
+class Caller:
+    clinic: UUID
+    # None for a guest. Then the call is not kept for the patient.
+    account: UUID | None = None
+
+
+FindCaller = Callable[[dict[str, str]], Awaitable[Caller | None]]
+
+
+async def find_caller(
+    api_url: str, cookies: dict[str, str], transport: httpx.AsyncBaseTransport | None = None
+) -> Caller | None:
+    """The clinic copy of this visitor and the patient who is logged in, or None without a clinic copy."""
+    if VISITOR not in cookies:
+        return None
+    header = {"Cookie": "; ".join(f"{name}={value}" for name, value in cookies.items())}
+    async with httpx.AsyncClient(base_url=api_url, timeout=5.0, transport=transport) as http:
         try:
-            answer = await http.get("/v1/session", headers={"Cookie": f"{COOKIE}={cookie}"})
-            if answer.status_code == 401:
+            session = await http.get("/v1/session", headers=header)
+            if session.status_code == 401:
                 return None
-            answer.raise_for_status()
-            return UUID(answer.json()["clinicId"])
+            clinic = UUID(session.raise_for_status().json()["clinicId"])
+            if PATIENT not in cookies:
+                return Caller(clinic)
+            answer = await http.get("/v1/account", headers=header)
+            account = answer.raise_for_status().json()["account"]
+            return Caller(clinic, UUID(account["id"]) if account else None)
         except (httpx.HTTPError, ValueError, KeyError) as error:
             raise ApiUnavailable(type(error).__name__) from error
 
 
-def visitor_cookie(header: str | None) -> str | None:
+def known_cookies(header: str | None) -> dict[str, str]:
     try:
-        found = SimpleCookie(header or "").get(COOKIE)
+        cookies = SimpleCookie(header or "")
     except CookieError:
-        return None
-    return found.value if found else None
+        return {}
+    return {
+        name: cookies[name].value for name in (VISITOR, PATIENT) if name in cookies and cookies[name].value
+    }
 
 
 class VoiceServer:
     def __init__(
         self,
         api: ApiClient,
-        find_clinic: FindClinic,
+        find_caller: FindCaller,
         model: Callable[[], Model],
         ears: Callable[[], Ears],
         mouth: Callable[[], Mouth],
     ) -> None:
         self._api = api
-        self._find_clinic = find_clinic
+        self._find_caller = find_caller
         self._model = model
         self._ears = ears
         self._mouth = mouth
@@ -110,13 +133,13 @@ class VoiceServer:
             self._busy = False
 
     async def _start(self, page: ServerConnection, send: Send) -> Receptionist | None:
-        cookie = visitor_cookie(page.request.headers.get("Cookie") if page.request else None)
+        cookies = known_cookies(page.request.headers.get("Cookie") if page.request else None)
         try:
-            clinic = await self._find_clinic(cookie) if cookie else None
-            if clinic is None:
+            caller = await self._find_caller(cookies)
+            if caller is None:
                 await send({"type": "refused", "code": "no_session"})
                 return None
-            return await Receptionist.start(self._api, clinic)
+            return await Receptionist.start(self._api, caller.clinic, account_id=caller.account)
         except ApiError as error:
             await send({"type": "refused", "code": error.code, "resetsAt": error.details.get("resetsAt")})
         except ApiUnavailable:
@@ -255,7 +278,7 @@ async def _main(config: Config) -> None:
     model = GeminiModel(key, config.gemini_model, BACKUP_GEMINI_MODEL)
     server = VoiceServer(
         api,
-        lambda cookie: clinic_of(config.api_url, cookie),
+        lambda cookies: find_caller(config.api_url, cookies),
         lambda: model,
         lambda: GeminiEars(key),
         lambda: GeminiMouth(key, config.voice_name),

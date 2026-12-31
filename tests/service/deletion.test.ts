@@ -31,9 +31,12 @@ async function usedCopy() {
   await ai(api, 'PUT', `${id}/callback`, { reason: 'caller_asked', summary: 'عايز موظف' });
   const transcript = [{ speaker: 'caller', text: 'أيوه', at: '2026-12-28T12:00:05+02:00', hearingMs: null, thinkingMs: null, speakingMs: null }];
   assert.equal((await ai(api, 'POST', `${id}/end`, { endReason: 'completed', summary: 'ملخص', transcript })).status, 200);
+  const patient = await visitor.ask('POST', '/patients', { name: 'منى علي', phone: '01012345678' });
+  assert.equal((await visitor.ask('POST', `/patients/${patient.body.id}/notes`, { text: 'ملاحظة' })).status, 201);
+  assert.equal((await visitor.ask('POST', '/account', { name: 'منى أحمد', phone: '01012345678', password: 'made-up-password' })).status, 201);
   await api.stop();
   const before = await rowsOf(database, visitor.clinicId);
-  assert.equal(Object.keys(before).length, 11);
+  assert.equal(Object.keys(before).length, 13);
   for (const [table, rows] of Object.entries(before)) assert.ok(rows > 0, `${table} is empty before the test`);
   return { database, visitor };
 }

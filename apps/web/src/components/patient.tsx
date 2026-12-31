@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { type Call, type Trouble, type Turn, useCall } from '@/lib/use-call';
 import { callOutcome, instantLabel } from '@/lib/words';
+import { AccountRow, History, useAccount } from './account';
 
 const SERVER_COMMAND = 'uv run python -m clinic_ai.voice_server';
 
@@ -180,12 +181,15 @@ export function PatientPage() {
   const { phase, kind } = call;
   const going = phase === 'opening' || phase === 'live' || phase === 'closing';
   const again = phase === 'over';
+  const { account, isKnown, become } = useAccount();
   return (
     <div className="max-w-text">
       <h1 className="mb-4 text-30">كلّم العيادة كأنك مريض</h1>
       <p className="mb-20 text-ink-2">
         اطلب ميعاد، أو انقله، أو الغيه، أو اسأل عن الأسعار والمواعيد. اللي يتحجز هنا بيظهر في الجدول على طول.
       </p>
+
+      {isKnown && <AccountRow account={account} become={become} locked={going} />}
 
       {again && call.trouble && <Problem trouble={call.trouble} />}
       {again && call.ended && <Outcome ended={call.ended} />}
@@ -234,6 +238,8 @@ export function PatientPage() {
           {phase === 'live' && <WriteForm kind={kind} onWrite={write} />}
         </section>
       )}
+
+      {account && <History account={account} />}
     </div>
   );
 }

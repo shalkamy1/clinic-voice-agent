@@ -1,5 +1,5 @@
 import type { ApiError } from '@/api/client';
-import type { CallbackReason, CallbackStatus, CallSummary, UnavailableReason } from '@/api/types';
+import type { Appointment, CallbackReason, CallbackStatus, CallSummary, PatientStatus, Role, UnavailableReason } from '@/api/types';
 import { dateOf, timeOf, toMinutes, weekdayOf } from './time';
 
 /** The clinic week starts on Saturday. */
@@ -49,6 +49,8 @@ export const appointmentsWord: Forms = {
   many: 'ميعاد',
 };
 
+export const patientsWord: Forms = { zero: 'مفيش مرضى', one: 'مريض واحد', two: 'مريضين', few: 'مرضى', many: 'مريض' };
+
 export function ago(instant: string, nowMs: number): string {
   const minutes = Math.floor((nowMs - Date.parse(instant)) / 60_000);
   if (minutes < 1) return 'دلوقتي';
@@ -72,6 +74,21 @@ export const callbackStatusWords: Record<CallbackStatus, string> = {
   new: 'جديد',
   called: 'كلمناه',
   done: 'خلص',
+};
+
+export const patientStatusWords: Record<PatientStatus, string> = {
+  needs_follow_up: 'محتاج متابعة',
+  booked: 'عنده ميعاد',
+  no_appointment: 'مفيش ميعاد جاي',
+};
+
+export const roleWords: Record<Role, string> = { manager: 'مدير', receptionist: 'موظف استقبال' };
+
+/** How the patient came into the list. The day follows. */
+export const sourceWords: Record<Appointment['source'], string> = {
+  ai: 'اتسجل من مكالمة',
+  dashboard: 'اتسجل باليد',
+  seed: 'من البيانات التجريبية',
 };
 
 const resultWords: Record<NonNullable<CallSummary['result']>, string> = {
@@ -122,6 +139,16 @@ export function errorWords(error: ApiError): string {
       return 'الميعاد ده اتلغى قبل كده. اقفل الورقة واحجز ميعاد جديد.';
     case 'doctor_has_appointments':
       return 'لسه فيه مواعيد جاية للدكتور. انقلها أو الغيها الأول، وبعدها وقّف الحجز.';
+    case 'patient_exists':
+      return 'في مريض متسجل بنفس الاسم والرقم.';
+    case 'account_exists':
+      return 'الرقم ده عليه حساب. سجّل دخول، أو اكتب رقم تاني.';
+    case 'wrong_login':
+      return 'الرقم أو الباسورد غلط.';
+    case 'too_many_logins':
+      return `الباسورد اتكتب غلط كتير. جرّب تاني ${error.details.resetsAt ? instantLabel(error.details.resetsAt) : 'بعد ربع ساعة'}.`;
+    case 'not_logged_in':
+      return 'سجّل دخول الأول.';
     case 'manager_only':
       return 'التعديل هنا للمدير بس. غيّر الدور من فوق.';
     case 'not_found':

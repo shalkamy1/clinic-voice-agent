@@ -200,10 +200,10 @@ it('saves settings as the manager, and only shows them to the receptionist', () 
   cy.contains('button', 'زوّد دكتور').should('not.exist');
 });
 
-it('leads from the empty list to the patient page, and shows zero totals', () => {
+it('leads from the empty list to the page for calling, and shows zero totals', () => {
   cy.contains('nav a', 'المكالمات').click();
   cy.contains('مفيش مكالمات لسه').should('be.visible');
-  cy.contains('a', 'ابدأ واحدة من صفحة المريض').click();
+  cy.contains('a', 'ابدأ واحدة من صفحة «كلّم العيادة»').click();
   cy.contains('button', 'اتصل بالصوت').should('be.visible');
   cy.contains('button', 'اكتب رسالة').should('be.visible');
   cy.contains('nav a', 'الإجمالي').click();
@@ -273,4 +273,64 @@ it('shows and saves digits as 0 to 9, whatever digits are typed', () => {
   cy.screenshot('digits-form', { capture: 'viewport', overwrite: true });
   // Nothing on the screen is left to the browser's own digits.
   cy.get('input[type=number], input[type=time], input[type=date]:not([aria-hidden])').should('not.exist');
+});
+
+it('adds a patient, books without typing the name again, and corrects the name', () => {
+  cy.contains('nav a', 'المرضى').click();
+  cy.contains('button', 'مريض جديد').click();
+  // Ready for typing.
+  field('اسم المريض').should('have.focus');
+  cy.contains('dialog button', 'ضيف المريض').click();
+  field('اسم المريض').should('have.attr', 'aria-invalid', 'true').and('have.focus').type('مني عبد السلام');
+  field('رقم الموبايل').type('٠١٠٠ ٠٠٠ ٠٠٧٧');
+  cy.contains('dialog button', 'ضيف المريض').click();
+  cy.contains('h1', 'مني عبد السلام').should('be.visible');
+  cy.location('href').should('match', /\/patients\/[0-9a-f-]{36}$/);
+
+  cy.contains('button', 'احجز ميعاد').click();
+  cy.contains('dialog', 'المريض: مني عبد السلام').should('be.visible').find('input[type=tel]').should('not.exist');
+  // Today can be full or over.
+  cy.request('/api/v1/session').its('body.now').then((now: string) => {
+    const day = new Date(`${now.slice(0, 10)}T00:00:00Z`);
+    do day.setUTCDate(day.getUTCDate() + 1);
+    while (day.getUTCDay() === 5);
+    const [year, month, date] = day.toISOString().slice(0, 10).split('-');
+    field('اليوم').clear();
+    field('اليوم').type(`${date}/${month}/${year}`);
+  });
+  cy.contains('dialog label', 'الساعة').next('select').find('option:not([disabled])').first().then((option) => {
+    cy.contains('dialog label', 'الساعة').next('select').select(option.val() as string);
+  });
+  cy.contains('dialog button', 'احجز الميعاد').click();
+  cy.contains('section', 'المواعيد الجاية').contains('button', 'د. منى السيد').should('be.visible');
+  cy.contains('عنده ميعاد').should('be.visible');
+
+  cy.contains('button', 'عدّل الاسم أو الرقم').click();
+  field('اسم المريض').clear();
+  field('اسم المريض').type('منى عبد السلام فؤاد');
+  cy.contains('dialog button', 'احفظ التعديل').click();
+  cy.contains('h1', 'منى عبد السلام فؤاد').should('be.visible');
+  cy.contains('section', 'المواعيد الجاية').contains('button', 'د. منى السيد').click();
+  field('اسم المريض').should('have.value', 'منى عبد السلام فؤاد');
+  cy.get('dialog button[aria-label="اقفل من غير حفظ"]').click();
+
+  cy.contains('label', 'ملاحظة جديدة').next('textarea').type('تتكلم بعد المغرب');
+  cy.contains('button', 'احفظ الملاحظة').click();
+  cy.contains('section', 'ملاحظات المكتب').contains('li', 'تتكلم بعد المغرب').should('contain', 'مدير');
+
+  // The search is still there after coming back, and is not in the address.
+  cy.contains('a', 'كل المرضى').click();
+  cy.get('#patient-search').type('0077');
+  cy.contains('ul a', 'منى عبد السلام فؤاد').click();
+  cy.contains('a', 'كل المرضى').click();
+  cy.get('#patient-search').should('have.value', '0077');
+  cy.location('href').should('not.contain', '0077');
+
+  cy.contains('button', 'مريض جديد').click();
+  field('اسم المريض').type('منى عبد السلام فؤاد');
+  field('رقم الموبايل').type('01000000077');
+  cy.contains('dialog button', 'ضيف المريض').click();
+  cy.contains('dialog', 'في مريض متسجل بنفس الاسم والرقم').contains('a', 'افتح صفحته').click();
+  cy.contains('h1', 'منى عبد السلام فؤاد').should('be.visible');
+  cy.checkPage();
 });

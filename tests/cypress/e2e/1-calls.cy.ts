@@ -18,6 +18,15 @@ it('books, moves and cancels on an open schedule, and keeps each call', () => {
   cy.phone('book').should('contain', 'ذكاء الاصطناعي').and('contain', 'أأكد الحجز؟').and('contain', 'تم الحجز');
   entry().should('be.visible').and('contain', 'اتحجز بالتليفون').and('have.class', 'animate-arrive');
   cy.get('button[aria-label="احجز 5:30 م مع د. منى السيد"]').should('not.exist');
+  // The patient got a page, with the appointment and the call on it (CRM_REQUIREMENTS.md, step 2).
+  entry().click();
+  cy.contains('dialog a', 'افتح صفحة المريض').click();
+  cy.contains('h1', 'رانيا عادل').should('be.visible');
+  cy.contains('p', 'اتسجل من مكالمة').should('be.visible');
+  cy.contains('section', 'المواعيد الجاية').contains('button', 'د. منى السيد').should('contain', '5:30 م');
+  cy.contains('section', 'المكالمات').contains('a', 'اتحجز ميعاد').should('be.visible');
+  cy.checkPage();
+  cy.screenshot('patient-after-call', { capture: 'viewport', overwrite: true });
   // Before the appointment is cancelled: a call has no message about an appointment that is gone.
   cy.contains('nav a', 'المكالمات').click();
   cy.contains('ul a', 'اتحجز ميعاد').click();
