@@ -143,9 +143,18 @@ export async function seedClinic(sql: Sql, clinicId: string, today: string): Pro
     [clinicId, INSURERS.map((_, index) => index + 1), INSURERS.map(([ar]) => ar), INSURERS.map(([, en]) => en)],
   );
   const appointments = seedAppointments(doctors, today);
+  const patients = new Map(appointments.map(({ phone, name }) => [phone, name]));
   await sql.query(
-    `INSERT INTO appointments (clinic_id, source, doctor_id, patient_name, patient_phone, starts_at, ends_at)
-     SELECT $1, 'seed', * FROM unnest($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[])`,
+    `INSERT INTO patients (clinic_id, source, created_at, phone, name)
+     SELECT c.id, 'seed', c.created_at, p.* FROM clinics c, unnest($2::text[], $3::text[]) AS p WHERE c.id = $1`,
+    [clinicId, [...patients.keys()], [...patients.values()]],
+  );
+  // Every sample patient has their own number.
+  await sql.query(
+    `INSERT INTO appointments (clinic_id, source, patient_id, doctor_id, patient_name, patient_phone, starts_at, ends_at)
+     SELECT $1, 'seed', p.id, a.*
+     FROM unnest($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[]) AS a (doctor, name, phone, starts, ends)
+     JOIN patients p ON p.clinic_id = $1 AND p.phone = a.phone`,
     [
       clinicId,
       appointments.map((appointment) => appointment.doctor.id),

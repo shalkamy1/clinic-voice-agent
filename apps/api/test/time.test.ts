@@ -1,4 +1,4 @@
-import { nameMatches } from '../src/ai/names';
+import { nameMatches } from '../src/booking/names';
 import { openingHours } from '../src/settings/settings';
 import { addDays, formatInstant, fromWall, isDate, parseInstant, toWall, weekday } from '../src/time/cairo';
 import { dayLabel, momentLabel, timeLabel } from '../src/time/labels';

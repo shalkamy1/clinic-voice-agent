@@ -18,6 +18,7 @@ import {
   slotDto,
   slotUnavailable,
 } from '../booking/calendar';
+import { patientAfterChange } from '../booking/patients';
 import { freeStartsOn, rangesOn, reasonFor, WHOLE_DAY, windowReason } from '../booking/rules';
 import {
   callbackDto,
@@ -115,7 +116,7 @@ export class DashboardService {
         const doctor = activeDoctor(calendar, body.doctorId);
         const reason = reasonFor(calendar, doctor, body.startsAt);
         if (reason) throw slotUnavailable(calendar, doctor, body.startsAt, reason);
-        return appointmentDto(await insertAppointment(sql, clinicId, doctor, body.startsAt, patient, 'dashboard'));
+        return appointmentDto(await insertAppointment(sql, clinicId, doctor, body.startsAt, patient, 'dashboard', now));
       }),
     );
   }
@@ -148,11 +149,16 @@ export class DashboardService {
           if (reason) throw slotUnavailable(calendar, doctor, start, reason, asBooked(appointment));
           await moveAppointment(sql, clinicId, appointmentId, doctor, start);
         }
-        await sql.query(
-          `UPDATE appointments SET patient_name = coalesce($3, patient_name), patient_phone = coalesce($4, patient_phone)
-           WHERE clinic_id = $1 AND id = $2`,
-          [clinicId, appointmentId, body.patientName, phone],
-        );
+        const name = body.patientName ?? appointment.patientName;
+        const number = phone ?? appointment.patientPhone;
+        if (name !== appointment.patientName || number !== appointment.patientPhone) {
+          const patientId = await patientAfterChange(sql, clinicId, appointmentId, { name, phone: number }, now);
+          await sql.query(
+            `UPDATE appointments SET patient_name = $3, patient_phone = $4, patient_id = $5
+             WHERE clinic_id = $1 AND id = $2`,
+            [clinicId, appointmentId, name, number, patientId],
+          );
+        }
         return appointmentDto((await findAppointment(sql, clinicId, appointmentId))!);
       }),
     );

@@ -2,6 +2,7 @@ import type { Sql } from '../database';
 import { at } from '../database';
 import { formatInstant } from '../time/cairo';
 import { momentLabel } from '../time/labels';
+import { patientFor, type PatientDetails } from './patients';
 import { endOf, type Booked, type Doctor } from './rules';
 
 export interface Appointment {
@@ -62,18 +63,21 @@ export async function findAppointment(sql: Sql, clinicId: string, id: string): P
   return (await findAppointments(sql, clinicId, 'a.id = $2', [id]))[0];
 }
 
+/** Saves the appointment and, when the patient is not known yet, the patient. */
 export async function insertAppointment(
   sql: Sql,
   clinicId: string,
   doctor: Doctor,
   start: number,
-  patient: { name: string; phone: string },
+  patient: PatientDetails,
   source: Appointment['source'],
+  now: number,
 ): Promise<Appointment> {
+  const patientId = await patientFor(sql, clinicId, patient, source, now);
   const [row] = await sql.query<{ id: string }>(
-    `INSERT INTO appointments (clinic_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, source)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [clinicId, doctor.id, patient.name, patient.phone, at(start), at(endOf(doctor, start)), source],
+    `INSERT INTO appointments (clinic_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, source, patient_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [clinicId, doctor.id, patient.name, patient.phone, at(start), at(endOf(doctor, start)), source, patientId],
   );
   return (await findAppointment(sql, clinicId, row!.id))!;
 }

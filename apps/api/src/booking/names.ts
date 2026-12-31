@@ -24,3 +24,12 @@ export function nameMatches(given: string, saved: string): boolean {
   }
   return true;
 }
+
+/** Every word is equal. */
+export function sameName(a: string, b: string): boolean {
+  return words(a).join(' ') === words(b).join(' ');
+}
+
+export function sameFirstName(a: string, b: string): boolean {
+  return words(a)[0] === words(b)[0];
+}

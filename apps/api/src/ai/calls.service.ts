@@ -24,7 +24,7 @@ import { readSettings } from '../settings/settings';
 import { specialtyCode } from '../settings/settings.service';
 import { addDays, cairoDate, formatInstant, fromWall } from '../time/cairo';
 import { characters, cleanPhone, id, instant, personName, phoneInput, readPhone, storable, text } from '../validation';
-import { nameMatches } from './names';
+import { nameMatches } from '../booking/names';
 
 /** How long after its deadline a call still accepts everything. */
 const GRACE = 15_000;

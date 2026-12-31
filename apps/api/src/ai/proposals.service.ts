@@ -244,7 +244,7 @@ export class ProposalsService {
         await moveAppointment(sql, call.clinic_id, appointmentId, doctor, start);
       } else {
         const patient = { name: proposal.patient_name!, phone: proposal.patient_phone! };
-        appointmentId = (await insertAppointment(sql, call.clinic_id, doctor, start, patient, 'ai')).id;
+        appointmentId = (await insertAppointment(sql, call.clinic_id, doctor, start, patient, 'ai', now)).id;
         await rememberAppointments(sql, call.id, [appointmentId]);
       }
     }

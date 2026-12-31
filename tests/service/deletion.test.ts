@@ -33,7 +33,7 @@ async function usedCopy() {
   assert.equal((await ai(api, 'POST', `${id}/end`, { endReason: 'completed', summary: 'ملخص', transcript })).status, 200);
   await api.stop();
   const before = await rowsOf(database, visitor.clinicId);
-  assert.equal(Object.keys(before).length, 10);
+  assert.equal(Object.keys(before).length, 11);
   for (const [table, rows] of Object.entries(before)) assert.ok(rows > 0, `${table} is empty before the test`);
   return { database, visitor };
 }

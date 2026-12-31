@@ -289,6 +289,16 @@ CREATE TABLE call_usage (
 );
 ```
 
+### Patients
+
+The second migration, `002_patients.sql`, adds `patients` and links every appointment to one. `CRM_REQUIREMENTS.md`, section 4.1, has the matching rule.
+
+- `insertAppointment` finds or makes the patient in the same transaction as the appointment. Writes in one clinic copy take turns, so parallel bookings for one new patient make one record.
+- An appointment keeps the name and number it was booked with.
+- A phone number is not unique, because a family can share one.
+- Deleting a patient who has appointments is refused by the database.
+- The AI service is not sent the patient or the duplicate mark.
+
 ### Transactions
 
 Every transaction that writes to a clinic copy starts with:

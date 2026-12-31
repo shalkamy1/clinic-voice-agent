@@ -61,8 +61,9 @@ it('saves one appointment when the same confirm is sent 10 times in parallel', a
 });
 
 describe('the database alone', () => {
-  const insert = `INSERT INTO appointments (clinic_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, source)
-                  VALUES ($1, $2, 'x', '01000000001', $3, $3::timestamptz + interval '30 minutes', 'dashboard')`;
+  const insert = `INSERT INTO appointments (clinic_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, source, patient_id)
+                  VALUES ($1, $2, 'x', '01000000001', $3, $3::timestamptz + interval '30 minutes', 'dashboard',
+                          (SELECT id FROM patients WHERE clinic_id = $1 LIMIT 1))`;
 
   it('refuses overlaps in 20 parallel connections that skip every rule of the API', async () => {
     const results = await Promise.allSettled(
