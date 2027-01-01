@@ -12,7 +12,6 @@ import { createServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import cypress from 'cypress';
-import { startMock } from '../mock/server.ts';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const { values } = parseArgs({ options: { api: { type: 'string' }, spec: { type: 'string' }, lang: { type: 'string' } } });
@@ -32,7 +31,9 @@ const next = (env: Record<string, string>, ...args: string[]) =>
     env: { ...process.env, DIST_DIR: '.next/e2e', ...env },
   });
 
-const mock = values.api ? null : await startMock(0);
+// Pin to a working day (Monday) when running against the mock so tests do not fail on Fridays.
+if (!values.api) process.env.MOCK_NOW ??= '2026-12-28T12:00:00+02:00';
+const mock = values.api ? null : await (await import('../mock/server.ts')).startMock(0);
 const API_URL = values.api ?? `http://127.0.0.1:${mock!.port}`;
 
 // `next build` writes the name of its folder into these two. A fresh checkout has no next-env.d.ts.
