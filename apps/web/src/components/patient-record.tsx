@@ -1,14 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { api, ApiError } from '@/api/client';
 import type { Appointment, PatientDetail, PatientNote } from '@/api/types';
-import { callOutcome, errorWords, instantLabel, patientStatusWords, roleWords, sourceWords } from '@/lib/words';
+import { attendanceWord, callOutcome, errorWords, instantLabel, patientStatusWords, roleWords, sourceWords } from '@/lib/words';
 import { AppointmentDialog, type Paper } from './appointment-dialog';
-import { CallbackRow } from './callbacks';
 import { useDashboard, useData } from './dashboard';
+import { FollowUp } from './follow-up';
 import { FormField } from './form-field';
+import { DeletePatientSheet, MergeSheet } from './patient-actions';
 import { PatientForm } from './patient-form';
 import { searchFor } from './patients';
 import { PhoneNumber } from './phone-number';
@@ -26,25 +28,29 @@ function Part({ id, title, children }: { id: string; title: string; children: Re
 const Nothing = ({ children }: { children: ReactNode }) => <p className="text-ink-2">{children}</p>;
 const ROW = 'flex min-h-line w-full flex-wrap items-center gap-x-16 px-16 py-12 text-start hover:bg-raised focus-visible:-outline-offset-2';
 
-function Appointments({ list, onOpen }: { list: Appointment[]; onOpen?: (appointment: Appointment) => void }) {
+function Appointments({ list, onOpen }: { list: Appointment[]; onOpen: (appointment: Appointment) => void }) {
+  const { nowMs } = useDashboard();
   return (
     <ul className="box overflow-clip">
       {list.map((appointment) => {
+        const cancelled = appointment.status === 'cancelled';
+        const came = attendanceWord(appointment, nowMs);
         const words = (
           <>
             <span className="font-medium">{instantLabel(appointment.startsAt)}</span>
             <span className="min-w-0 flex-1 text-ink-2 [overflow-wrap:anywhere]">{appointment.doctorNameAr}</span>
-            {appointment.status === 'cancelled' && <span className="text-ink-3">اتلغى</span>}
+            {cancelled && <span className="text-ink-3">اتلغى</span>}
+            {came && <span className={appointment.attendance ? '' : 'text-ink-3'}>{came}</span>}
           </>
         );
         return (
           <li key={appointment.id} className="border-line-soft not-first:border-t">
-            {onOpen ? (
+            {cancelled ? (
+              <p className={ROW.replace(' hover:bg-raised', '')}>{words}</p>
+            ) : (
               <button type="button" className={ROW} onClick={() => onOpen(appointment)}>
                 {words}
               </button>
-            ) : (
-              <p className={ROW.replace(' hover:bg-raised', '')}>{words}</p>
             )}
           </li>
         );
@@ -122,11 +128,16 @@ function Notes({ patientId, notes }: { patientId: string; notes: PatientNote[] }
 }
 
 function Record({ detail }: { detail: PatientDetail }) {
-  const { patient, upcoming, earlier, calls, callbacks, notes } = detail;
-  const { now } = useDashboard();
+  const { patient, duplicates, upcoming, earlier, calls, callbacks, tasks, notes } = detail;
+  const { now, session } = useDashboard();
+  const router = useRouter();
   const doctors = useData('settings', api.settings).data?.doctors.map(({ doctor }) => doctor);
   const [paper, setPaper] = useState<Paper | null>(null);
   const [correcting, setCorrecting] = useState(false);
+  const [merging, setMerging] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const isManager = session.role === 'manager';
+  const open = (appointment: Appointment) => setPaper({ kind: 'change', appointment });
   return (
     <>
       <div className="mb-24 flex flex-wrap items-start justify-between gap-x-32 gap-y-12">
@@ -141,10 +152,26 @@ function Record({ detail }: { detail: PatientDetail }) {
           <p className="text-14 text-ink-3">
             {sourceWords[patient.source]} {instantLabel(patient.createdAt)}
           </p>
-          {patient.possibleDuplicate && (
-            <div className="mt-8 text-14">
-              <p>في مريض تاني على نفس الرقم وبنفس الاسم الأول، فممكن يكون نفس الشخص.</p>
-              <Link href="/patients" className="link" onClick={() => searchFor(patient.phone)}>
+          {duplicates.length > 0 && (
+            <div className="mt-12 text-14">
+              <p className="mb-4">في ملف تاني على نفس الرقم وبنفس الاسم الأول، فممكن يكون نفس الشخص.</p>
+              <ul className="flex flex-col gap-4">
+                {duplicates.map((other) => (
+                  <li key={other.id} className="flex flex-wrap items-center gap-x-12 gap-y-4">
+                    <Link href={`/patients/${other.id}`} className="link [overflow-wrap:anywhere]">
+                      {other.name}
+                    </Link>
+                    {isManager ? (
+                      <button type="button" className="link" onClick={() => setMerging(other.id)}>
+                        راجع وادمج
+                      </button>
+                    ) : (
+                      <span className="text-ink-3">الدمج للمدير بس.</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <Link href="/patients" className="link mt-4 inline-block" onClick={() => searchFor(patient.phone)}>
                 شوف اللي على الرقم ده
               </Link>
             </div>
@@ -157,23 +184,22 @@ function Record({ detail }: { detail: PatientDetail }) {
           <button type="button" className="button button-plain" onClick={() => setCorrecting(true)}>
             عدّل الاسم أو الرقم
           </button>
+          {isManager && (
+            <button type="button" className="button button-plain text-alarm" onClick={() => setDeleting(true)}>
+              امسح المريض
+            </button>
+          )}
         </div>
       </div>
 
       <div className="grid gap-32 desk:grid-cols-[minmax(0,1fr)_var(--spacing-aside)]">
         <div className="flex min-w-0 flex-col gap-32">
-          {callbacks.length > 0 && (
-            <Part id="requests" title="مستني مكالمة">
-              <ul className="box overflow-clip">
-                {callbacks.map((callback) => (
-                  <CallbackRow key={callback.id} callback={callback} />
-                ))}
-              </ul>
-            </Part>
-          )}
+          <Part id="follow-up" title="المتابعة">
+            <FollowUp patientId={patient.id} callbacks={callbacks} tasks={tasks} />
+          </Part>
           <Part id="upcoming" title="المواعيد الجاية">
             {upcoming.length > 0 ? (
-              <Appointments list={upcoming} onOpen={(appointment) => setPaper({ kind: 'change', appointment })} />
+              <Appointments list={upcoming} onOpen={open} />
             ) : (
               <Nothing>مفيش مواعيد جاية.</Nothing>
             )}
@@ -196,7 +222,7 @@ function Record({ detail }: { detail: PatientDetail }) {
             )}
           </Part>
           <Part id="earlier" title="المواعيد السابقة">
-            {earlier.length > 0 ? <Appointments list={earlier} /> : <Nothing>مفيش مواعيد سابقة.</Nothing>}
+            {earlier.length > 0 ? <Appointments list={earlier} onOpen={open} /> : <Nothing>مفيش مواعيد سابقة.</Nothing>}
           </Part>
         </div>
         <Part id="notes" title="ملاحظات المكتب">
@@ -208,6 +234,24 @@ function Record({ detail }: { detail: PatientDetail }) {
         <AppointmentDialog key={paper.kind === 'change' ? paper.appointment.id : 'new'} paper={paper} doctors={doctors} onClose={() => setPaper(null)} />
       )}
       {correcting && <PatientForm old={patient} onClose={() => setCorrecting(false)} onSaved={() => setCorrecting(false)} />}
+      {merging && (
+        <MergeSheet
+          current={detail}
+          otherId={merging}
+          onClose={() => setMerging(null)}
+          onMerged={(keptId) => {
+            setMerging(null);
+            if (keptId !== patient.id) router.push(`/patients/${keptId}`);
+          }}
+        />
+      )}
+      {deleting && (
+        <DeletePatientSheet
+          detail={detail}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => router.push('/patients')}
+        />
+      )}
     </>
   );
 }

@@ -29,6 +29,7 @@ const booked = (who: typeof mona, start: string, end: string, patientName: strin
   startsAt: `${DATE}T${start}:00+02:00`,
   endsAt: `${DATE}T${end}:00+02:00`,
   status: 'booked',
+  attendance: null,
   source: 'seed',
 });
 

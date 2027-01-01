@@ -34,11 +34,11 @@ const page = async (id: string): Promise<Body> => (await visitor.get(`/patients/
 const change = (id: string, body: object): Promise<Answer> => visitor.request('PATCH', `/patients/${id}`, body);
 
 describe('the list', () => {
-  it('starts with the 12 sample patients, by name', async () => {
+  it('starts with the 18 sample patients, by name', async () => {
     const { body } = await search();
-    expect(body.total).toBe(12);
+    expect(body.total).toBe(18);
     const found = body.patients.map((patient: Body) => patient.name as string);
-    expect(found).toHaveLength(12);
+    expect(found).toHaveLength(18);
     expect(found[0]).toBe('أحمد سمير');
     expect(found.at(-1)).toBe('يوسف خالد');
   });
@@ -69,9 +69,9 @@ describe('the list', () => {
       [visitor.clinicId, new Date(api.clock.now())],
     );
     const pages = await Promise.all([1, 2, 3, 4].map((number) => search('', null, number)));
-    expect(pages.map(({ body }) => [body.patients.length, body.total])).toEqual([[50, 112], [50, 112], [12, 112], [0, 112]]);
+    expect(pages.map(({ body }) => [body.patients.length, body.total])).toEqual([[50, 118], [50, 118], [18, 118], [0, 118]]);
     const all = pages.flatMap(({ body }) => body.patients.map((patient: Body) => patient.id as string));
-    expect(new Set(all).size).toBe(112);
+    expect(new Set(all).size).toBe(118);
   });
 
   it('refuses a page or status that does not exist', async () => {
@@ -81,20 +81,20 @@ describe('the list', () => {
 
   it('shows and filters by the status, worked out from what is saved', async () => {
     const free = await add('سمير فؤاد');
-    expect(free.status).toBe('no_appointment');
+    expect(free.status).toBe('new');
     await visitor.book(mona, time('18:00'), 'رانيا عادل', '01055555555');
     expect(await names('رانيا', 'booked')).toEqual(['رانيا عادل']);
-    expect(await names('رانيا', 'no_appointment')).toEqual([]);
-    expect(await names('سمير فؤاد', 'no_appointment')).toEqual(['سمير فؤاد']);
+    expect(await names('رانيا', 'new')).toEqual([]);
+    expect(await names('سمير فؤاد', 'new')).toEqual(['سمير فؤاد']);
 
     const call = await visitor.startCall();
     await call.callback({ name: 'رانيا عادل', phone: '01055555555' });
-    expect(await names('', 'needs_follow_up')).toEqual(['رانيا عادل']);
+    expect(await names('رانيا', 'needs_follow_up')).toEqual(['رانيا عادل']);
     const { callbacks } = (await visitor.get('/callbacks')).body;
     await visitor.request('PATCH', `/callbacks/${callbacks[0].id}`, { status: 'called' });
-    expect(await names('', 'needs_follow_up')).toEqual(['رانيا عادل']);
+    expect(await names('رانيا', 'needs_follow_up')).toEqual(['رانيا عادل']);
     await visitor.request('PATCH', `/callbacks/${callbacks[0].id}`, { status: 'done' });
-    expect(await names('', 'needs_follow_up')).toEqual([]);
+    expect(await names('رانيا', 'needs_follow_up')).toEqual([]);
   });
 
   it('says when the next and the last appointment are, without cancelled ones', async () => {
@@ -104,7 +104,7 @@ describe('the list', () => {
     expect((await search('رانيا')).body.patients[0]).toMatchObject({ nextAppointmentAt: next.startsAt, lastAppointmentAt: null });
     api.clock.set(time('19:00'));
     expect((await search('رانيا')).body.patients[0]).toMatchObject({
-      nextAppointmentAt: null, lastAppointmentAt: next.startsAt, status: 'no_appointment',
+      nextAppointmentAt: null, lastAppointmentAt: next.startsAt, status: 'new',
     });
   });
 });
@@ -118,7 +118,7 @@ describe('the page of a patient', () => {
 
     const found = await page(id);
     expect(found.patient).toMatchObject({ name: 'رانيا عادل', phone: PHONE, source: 'ai', status: 'booked' });
-    expect(found.upcoming).toEqual([{ ...appointment, patientId: id }]);
+    expect(found.upcoming).toEqual([{ ...appointment, patientId: id, attendance: null }]);
     expect(found.calls).toMatchObject([{ id: call.id, result: 'booked', summary: 'حجزت كشف' }]);
     expect([found.earlier, found.callbacks, found.notes]).toEqual([[], [], []]);
   });
@@ -300,7 +300,7 @@ it('searches 5,000 patients within 300 ms (C-NFR-4)', async () => {
     [visitor.clinicId],
   );
   await search('مريض');
-  for (const [query, status] of [['مريض', null], ['', null], ['0111000', null], ['رقم 49', 'no_appointment']] as const) {
+  for (const [query, status] of [['مريض', null], ['', null], ['0111000', null], ['رقم 49', 'new']] as const) {
     const start = performance.now();
     expect((await search(query, status)).status).toBe(200);
     expect(performance.now() - start).toBeLessThan(300);

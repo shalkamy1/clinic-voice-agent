@@ -8,7 +8,7 @@ The clinic, the doctors and the patients are made up.
 
 > **This is a demo, not a product for real patients.** It runs on your own computer, takes one voice call at a time, and is not connected to a phone line. It gives no medical advice and can miss an emergency. Before real use it would need tests with real callers, a dentist's review, and the permits that health data needs in your country.
 
-Every patient has a page with their appointments, their calls and the staff's notes. A patient can also make an account with a number and a password: conversations they have while logged in are kept for them, and those of a guest are not.
+Every patient has a page with their appointments, their calls and the staff's notes. Staff mark who came, and an appointment that was missed adds a task to call the patient. A patient can also make an account with a number and a password: conversations they have while logged in are kept for them, and those of a guest are not.
 
 ## How it works
 

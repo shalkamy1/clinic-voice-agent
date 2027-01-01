@@ -97,7 +97,7 @@ test('booking, moving and cancelling by hand', async () => {
 test('calls, callbacks and totals', async () => {
   await api.startSession();
   expect((await api.calls()).calls).toEqual([]);
-  expect(await api.stats()).toEqual({ calls: 0, bookings: 0, handovers: 0, handoverReasons: [] });
+  expect(await api.stats()).toEqual({ calls: 0, bookings: 0, handovers: 0, handoverReasons: [], attendance: expect.any(Object) });
   await control('callback');
   await control('emergency', { phone: 'none' });
   const { callbacks } = await api.callbacks();
@@ -113,10 +113,10 @@ test('calls, callbacks and totals', async () => {
 test('patients', async () => {
   await api.startSession();
   const all = await api.searchPatients({ query: '', status: null, page: 1 });
-  expect([all.total, all.patients.length, all.patients[0]!.name]).toEqual([12, 12, 'أحمد سمير']);
+  expect([all.total, all.patients.length, all.patients[0]!.name]).toEqual([18, 18, 'أحمد سمير']);
   expect((await api.searchPatients({ query: 'فاطمه', status: null, page: 1 })).patients.map(({ name }) => name)).toEqual(['فاطمة حسن']);
   const made = await api.addPatient({ name: 'سمير فؤاد', phone: '٠١٠٠ ٠٠٠ ٠٠٤٤' });
-  expect(made).toMatchObject({ phone: '01000000044', status: 'no_appointment', source: 'dashboard' });
+  expect(made).toMatchObject({ phone: '01000000044', status: 'new', source: 'dashboard' });
   const twin = await refusal(api.addPatient({ name: 'سمير فؤاد', phone: '01000000044' }));
   expect(twin).toMatchObject({ code: 'patient_exists', details: { patientId: made.id } });
 
@@ -129,9 +129,72 @@ test('patients', async () => {
   await api.addNote(made.id, 'بيفضل بعد المغرب');
   const page = await api.patient(made.id);
   expect(page.patient).toMatchObject({ name: 'سمير فؤاد علي', status: 'booked', nextAppointmentAt: booked.startsAt });
+  expect(page.duplicates).toEqual([]);
   expect(page.upcoming).toMatchObject([{ id: booked.id, patientName: 'سمير فؤاد علي' }]);
   expect(page.notes).toMatchObject([{ text: 'بيفضل بعد المغرب', role: 'manager' }]);
   expect(await code(api.patient(crypto.randomUUID()))).toBe('not_found');
+
+  const dup = await api.addPatient({ name: 'سمير حسن', phone: '01000000044' });
+  expect((await api.patient(made.id)).duplicates.map(({ id }) => id)).toEqual([dup.id]);
+  expect(await code(api.mergePatient(made.id, made.id))).toBe('validation_failed');
+  expect(await code(api.deletePatient(made.id))).toBe('patient_has_appointments');
+  await api.setRole('receptionist');
+  expect(await code(api.mergePatient(made.id, dup.id))).toBe('manager_only');
+  expect(await code(api.deletePatient(dup.id))).toBe('manager_only');
+  await api.setRole('manager');
+  const merged = await api.mergePatient(made.id, dup.id);
+  expect(merged).toMatchObject({ id: made.id, possibleDuplicate: false });
+  expect(await code(api.patient(dup.id))).toBe('not_found');
+  const removable = await api.addPatient({ name: 'مريض للحذف', phone: '01000000088' });
+  expect(await api.deletePatient(removable.id)).toEqual({ deleted: true });
+  expect(await code(api.patient(removable.id))).toBe('not_found');
+});
+
+test('attendance and follow-up tasks', async () => {
+  const { now } = await api.startSession();
+  const past = (await api.searchPatients({ query: 'كمال فتحي', status: null, page: 1 })).patients[0]!;
+  expect(past.status).toBe('needs_follow_up');
+  const { earlier, tasks } = await api.patient(past.id);
+  expect(earlier).toMatchObject([{ attendance: 'missed' }]);
+  expect(tasks).toMatchObject([{ status: 'open', reason: 'missed_appointment', missedAt: earlier[0]!.startsAt }]);
+  const before = (await api.stats()).attendance;
+  expect(before.missed).toBe(1);
+
+  const visit = earlier[0]!.id;
+  expect(await api.setAttendance(visit, null)).toMatchObject({ id: visit, attendance: null });
+  expect((await api.patient(past.id)).tasks).toEqual([]);
+  expect((await api.patient(past.id)).patient.status).toBe('new');
+  await api.setAttendance(visit, 'missed');
+  await api.setAttendance(visit, 'missed');
+  const again = await api.patient(past.id);
+  expect(again.tasks).toMatchObject([{ dueOn: dateOf(now), status: 'open' }]);
+
+  const task = again.tasks[0]!;
+  const tomorrow = addDays(dateOf(now), 1);
+  expect((await api.moveTask(task.id, tomorrow)).dueOn).toBe(tomorrow);
+  expect(await code(api.moveTask(task.id, addDays(dateOf(now), -1)))).toBe('validation_failed');
+  expect(await api.closeTask(task.id, { outcome: 'no_answer', note: 'مقفول' })).toMatchObject({ status: 'done', outcome: 'no_answer', note: 'مقفول' });
+  expect(await code(api.closeTask(task.id, { outcome: 'reached', note: null }))).toBe('task_closed');
+  expect((await api.patient(past.id)).patient.status).toBe('missed');
+  await api.setAttendance(visit, 'attended');
+  expect((await api.patient(past.id)).tasks).toHaveLength(1);
+  expect((await api.patient(past.id)).patient.status).toBe('attended');
+
+  const added = await api.addTask(past.id, { text: 'ابعتله العنوان', dueOn: dateOf(now) });
+  expect(added).toMatchObject({ reason: 'by_hand', text: 'ابعتله العنوان', missedAt: null });
+  expect((await api.patient(past.id)).tasks.map(({ id }) => id)).toEqual([added.id, task.id]);
+
+  await control('callback');
+  const followUp = await api.followUp();
+  expect(followUp.callbacks).toHaveLength(1);
+  expect(followUp.tasks.map(({ id }) => id)).toContain(added.id);
+
+  let next = await api.schedule(tomorrow);
+  for (let day = 2; !next.doctors.some(({ appointments }) => appointments.length); day++) next = await api.schedule(addDays(dateOf(now), day));
+  const coming = next.doctors.flatMap(({ appointments }) => appointments)[0]!;
+  expect(await code(api.setAttendance(coming.id, 'attended'))).toBe('appointment_not_started');
+  await api.cancelAppointment(coming.id);
+  expect(await code(api.setAttendance(coming.id, 'attended'))).toBe('appointment_cancelled');
 });
 
 test('the account of a patient', async () => {
@@ -181,10 +244,10 @@ test('a failing API is told apart from an answer', async () => {
 test('no request of the website was left out', () => {
   expect([...seen].sort()).toEqual(
     [
-      'addDoctor', 'addPatient', 'addPatientNote', 'bookForPatient', 'cancelAppointment', 'createAppointment',
-      'getAccount', 'getAccountCall', 'getCall', 'getFreeTimes', 'getPatient', 'getSchedule', 'getSession',
-      'getSettings', 'getStats', 'getUpdates', 'listAccountCalls', 'listCallbacks', 'listCalls', 'logIn', 'logOut',
-      'register', 'searchPatients', 'setCallbackStatus',
+      'addDoctor', 'addPatient', 'addPatientNote', 'addPatientTask', 'bookForPatient', 'cancelAppointment', 'closeTask', 'createAppointment',
+      'deletePatient', 'getAccount', 'getAccountCall', 'getCall', 'getFollowUp', 'getFreeTimes', 'getPatient', 'getSchedule', 'getSession',
+      'getSettings', 'getStats', 'getUpdates', 'listAccountCalls', 'listCallbacks', 'listCalls', 'logIn', 'logOut', 'mergePatient', 'moveTask',
+      'register', 'searchPatients', 'setAttendance', 'setCallbackStatus',
       'setClinic', 'setDoctorHours', 'setHolidays', 'setInsurers', 'setPrices', 'setRole', 'startSession',
       'updateAppointment', 'updateDoctor', 'updatePatient',
     ],

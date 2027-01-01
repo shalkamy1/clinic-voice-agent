@@ -32,8 +32,9 @@ import {
 import { Clock } from '../clock';
 import { at, Database, isOverlap, type Sql } from '../database';
 import { ApiError } from '../errors';
+import { addMissedTask, removeMissedTask } from '../follow-up/tasks';
 import { doctorDto } from '../settings/settings';
-import { addDays, fromWall } from '../time/cairo';
+import { addDays, cairoDate, fromWall } from '../time/cairo';
 import { cleanPhone, id, instant, personName, phoneInput } from '../validation';
 
 export const newAppointment = z.strictObject({
@@ -46,6 +47,7 @@ export const newPatientAppointment = newAppointment.pick({ doctorId: true, start
 export const appointmentChanges = newAppointment
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, 'Send at least one field');
+export const attendanceMark = z.strictObject({ attendance: z.enum(['attended', 'missed']).nullable() });
 export const callbackChange = z.strictObject({ status: z.enum(CALLBACK_STATUSES) });
 
 @Injectable()
@@ -176,6 +178,11 @@ export class DashboardService {
              WHERE clinic_id = $1 AND id = $2`,
             [clinicId, appointmentId, name, number, patientId],
           );
+          await sql.query('UPDATE tasks SET patient_id = $3 WHERE clinic_id = $1 AND appointment_id = $2', [
+            clinicId,
+            appointmentId,
+            patientId,
+          ]);
         }
         return appointmentDto((await findAppointment(sql, clinicId, appointmentId))!);
       }),
@@ -190,6 +197,29 @@ export class DashboardService {
       if (appointment.start <= now) throw new ApiError('appointment_in_past');
       await markCancelled(sql, clinicId, appointmentId);
       return appointmentDto({ ...appointment, status: 'cancelled' });
+    });
+  }
+
+  /** Missed makes a task to call the patient today, and any other mark takes it away again. */
+  async setAttendance(
+    clinicId: string,
+    appointmentId: string,
+    { attendance }: z.output<typeof attendanceMark>,
+  ): Promise<object> {
+    return this.db.writeClinic(clinicId, 'session_expired', async ({ sql, now, unchanged }) => {
+      const appointment = await findAppointment(sql, clinicId, appointmentId);
+      if (!appointment) throw new ApiError('not_found');
+      if (appointment.status === 'cancelled') throw new ApiError('appointment_cancelled');
+      if (appointment.start > now) throw new ApiError('appointment_not_started');
+      if (appointment.attendance === attendance) return unchanged(appointmentDto(appointment));
+      await sql.query('UPDATE appointments SET attendance = $3 WHERE clinic_id = $1 AND id = $2', [
+        clinicId,
+        appointmentId,
+        attendance,
+      ]);
+      if (attendance === 'missed') await addMissedTask(sql, clinicId, appointment, cairoDate(now), now);
+      else await removeMissedTask(sql, clinicId, appointmentId);
+      return appointmentDto({ ...appointment, attendance });
     });
   }
 
@@ -250,11 +280,19 @@ export class DashboardService {
        GROUP BY reason ORDER BY count(*) DESC, reason`,
       [clinicId],
     );
+    const [attendance] = await this.db.query(
+      `SELECT count(*) FILTER (WHERE attendance = 'attended') AS attended,
+              count(*) FILTER (WHERE attendance = 'missed') AS missed,
+              count(*) FILTER (WHERE attendance IS NULL) AS "notMarked"
+       FROM appointments WHERE clinic_id = $1 AND status = 'booked' AND starts_at <= $2`,
+      [clinicId, at(this.clock.now())],
+    );
     return {
       calls: totals!.calls,
       bookings: totals!.bookings,
       handovers: handoverReasons.reduce((sum, row) => sum + row.count, 0),
       handoverReasons,
+      attendance,
     };
   }
 

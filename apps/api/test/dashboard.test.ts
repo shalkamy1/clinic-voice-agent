@@ -278,6 +278,7 @@ describe('calls and callbacks on the dashboard', () => {
       calls: 7,
       bookings: 0,
       handovers: 7,
+      attendance: expect.any(Object),
       handoverReasons: [
         { reason: 'emergency', count: 3 },
         { reason: 'other', count: 2 },

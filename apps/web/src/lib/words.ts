@@ -1,6 +1,6 @@
 import type { ApiError } from '@/api/client';
-import type { Appointment, CallbackReason, CallbackStatus, CallSummary, PatientStatus, Role, UnavailableReason } from '@/api/types';
-import { dateOf, timeOf, toMinutes, weekdayOf } from './time';
+import type { Appointment, CallbackReason, CallbackStatus, CallSummary, PatientStatus, Role, TaskOutcome, UnavailableReason } from '@/api/types';
+import { addDays, dateOf, timeOf, toMinutes, weekdayOf } from './time';
 
 /** The clinic week starts on Saturday. */
 export const WEEK = [6, 0, 1, 2, 3, 4, 5];
@@ -79,8 +79,30 @@ export const callbackStatusWords: Record<CallbackStatus, string> = {
 export const patientStatusWords: Record<PatientStatus, string> = {
   needs_follow_up: 'محتاج متابعة',
   booked: 'عنده ميعاد',
-  no_appointment: 'مفيش ميعاد جاي',
+  missed: 'ماجاش',
+  attended: 'حضر',
+  new: 'جديد',
 };
+
+export const attendanceWords = { attended: 'حضر', missed: 'ماجاش', none: 'لسه متعلّمش' };
+
+/** Did the patient come? Nothing before the start time and nothing about a cancelled appointment. */
+export function attendanceWord({ status, startsAt, attendance }: Appointment, nowMs: number): string | null {
+  return status === 'booked' && Date.parse(startsAt) <= nowMs ? attendanceWords[attendance ?? 'none'] : null;
+}
+
+export const outcomeWords: Record<TaskOutcome, string> = {
+  reached: 'كلمناه',
+  no_answer: 'مردش',
+  booked_again: 'حجز تاني',
+  not_interested: 'مش عايز يكمّل',
+};
+
+export function dueWords(date: string, today: string): string {
+  if (date === today) return 'النهارده';
+  if (date === addDays(today, 1)) return 'بكرة';
+  return date < today ? `متأخرة من ${dayLabel(date)}` : dayLabel(date);
+}
 
 export const roleWords: Record<Role, string> = { manager: 'مدير', receptionist: 'موظف استقبال' };
 
@@ -121,6 +143,7 @@ export const unavailableWords: Record<UnavailableReason, string> = {
 /** No answer came to a save, so nobody knows whether it was saved. */
 export const unsureWords = {
   appointment: 'مفيش رد من السيرفر، ويمكن اللي طلبته اتحفظ. بص على المواعيد قبل ما تجرّب تاني.',
+  task: 'مفيش رد من السيرفر، ويمكن المهمة اتحفظت. بص على صفحة المريض قبل ما تجرّب تاني.',
   settings: 'مفيش رد من السيرفر، ويمكن التعديل اتحفظ. استنى الاتصال يرجع وراجع المحفوظ قبل ما تجرّب تاني.',
 };
 
@@ -137,8 +160,14 @@ export function errorWords(error: ApiError): string {
       return 'الميعاد بدأ خلاص، فمينفعش يتنقل أو يتلغي.';
     case 'appointment_cancelled':
       return 'الميعاد ده اتلغى قبل كده. اقفل الورقة واحجز ميعاد جديد.';
+    case 'appointment_not_started':
+      return 'الميعاد لسه مبدأش. علّم عليه بعد وقته.';
+    case 'task_closed':
+      return 'المهمة دي اتقفلت قبل كده. اقفل الورقة وبص على صفحة المريض.';
     case 'doctor_has_appointments':
       return 'لسه فيه مواعيد جاية للدكتور. انقلها أو الغيها الأول، وبعدها وقّف الحجز.';
+    case 'patient_has_appointments':
+      return 'مينفعش تمسح المريض ده عشان عنده مواعيد جاية. الغيها الأول وبعدين امسحه.';
     case 'patient_exists':
       return 'في مريض متسجل بنفس الاسم والرقم.';
     case 'account_exists':

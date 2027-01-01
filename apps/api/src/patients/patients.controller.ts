@@ -1,10 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import type { z } from 'zod';
 import { DashboardService, newPatientAppointment } from '../dashboard/dashboard.service';
 import type { VisitorClinic } from '../session/session.service';
-import { CurrentClinic, VisitorGuard } from '../session/visitor.guard';
+import { CurrentClinic, ManagerGuard, VisitorGuard } from '../session/visitor.guard';
 import { idPipe, SchemaPipe } from '../validation';
-import { newNote, newPatient, patientChanges, patientSearch, PatientsService } from './patients.service';
+import { mergeBody, newNote, newPatient, patientChanges, patientSearch, PatientsService } from './patients.service';
 
 @Controller('patients')
 @UseGuards(VisitorGuard)
@@ -61,5 +61,26 @@ export class PatientsController {
     @Body(new SchemaPipe(newNote)) body: z.output<typeof newNote>,
   ): Promise<object> {
     return this.patients.addNote(clinic.id, clinic.role, patientId, body);
+  }
+}
+
+@Controller('patients')
+@UseGuards(VisitorGuard, ManagerGuard)
+export class ManagerPatientsController {
+  constructor(private readonly patients: PatientsService) {}
+
+  @Post(':patientId/merge')
+  @HttpCode(200)
+  merge(
+    @CurrentClinic() clinic: VisitorClinic,
+    @Param('patientId', idPipe) patientId: string,
+    @Body(new SchemaPipe(mergeBody)) body: z.output<typeof mergeBody>,
+  ): Promise<object> {
+    return this.patients.merge(clinic.id, patientId, body.fromPatientId);
+  }
+
+  @Delete(':patientId')
+  remove(@CurrentClinic() clinic: VisitorClinic, @Param('patientId', idPipe) patientId: string): Promise<object> {
+    return this.patients.remove(clinic.id, patientId);
   }
 }

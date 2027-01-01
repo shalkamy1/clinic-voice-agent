@@ -225,8 +225,8 @@ describe('the database', () => {
        FROM appointments a JOIN patients p ON p.id = a.patient_id WHERE a.clinic_id = $1`,
       [visitor.clinicId],
     );
-    expect(rows[0]).toEqual({ patients: 12, wrong: 0 });
-    expect(await api.count('patients', 'clinic_id = $1', [visitor.clinicId])).toBe(12);
+    expect(rows[0]).toEqual({ patients: 18, wrong: 0 });
+    expect(await api.count('patients', 'clinic_id = $1', [visitor.clinicId])).toBe(18);
   });
 
   it('refuses a patient of another clinic copy on an appointment', async () => {

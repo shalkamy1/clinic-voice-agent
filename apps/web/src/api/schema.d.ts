@@ -171,6 +171,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/appointments/{appointmentId}/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointmentId: components["parameters"]["AppointmentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say whether the patient came, or take the mark away with null
+         * @description Missed makes one task to call the patient, due today. Any other value removes that task, unless it was closed. Safe to repeat.
+         */
+        put: operations["setAttendance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/patients": {
         parameters: {
             query?: never;
@@ -221,7 +243,8 @@ export interface paths {
         get: operations["getPatient"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a patient with past appointments, notes and tasks. Calls stay without a patient link */
+        delete: operations["deletePatient"];
         options?: never;
         head?: never;
         /**
@@ -229,6 +252,25 @@ export interface paths {
          * @description Upcoming appointments get the correction too. Earlier and cancelled ones keep the name and number they were booked with.
          */
         patch: operations["updatePatient"];
+        trace?: never;
+    };
+    "/v1/patients/{patientId}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge another patient record into this one */
+        post: operations["mergePatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/patients/{patientId}/appointments": {
@@ -263,6 +305,80 @@ export interface paths {
         put?: never;
         /** Add an office note, saved with the present role. Not for medical information */
         post: operations["addPatientNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/patients/{patientId}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a follow-up task by hand */
+        post: operations["addPatientTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All callbacks and follow-up tasks together */
+        get: operations["getFollowUp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Move an open task to another day */
+        patch: operations["moveTask"];
+        trace?: never;
+    };
+    "/v1/tasks/{taskId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a task and say what happened */
+        post: operations["closeTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -777,10 +893,22 @@ export interface components {
         /** @enum {string} */
         CallbackReason: "caller_asked" | "angry" | "emergency" | "not_understood" | "unanswered_question" | "other";
         /**
-         * @description Worked out by the API. The first that fits: an open callback, an upcoming appointment, neither
+         * @description Worked out by the API. The first that fits: an open callback or task, an upcoming appointment, the latest mark, no mark at all
          * @enum {string}
          */
-        PatientStatus: "needs_follow_up" | "booked" | "no_appointment";
+        PatientStatus: "needs_follow_up" | "booked" | "missed" | "attended" | "new";
+        /**
+         * @description Null until somebody marks it
+         * @enum {string|null}
+         */
+        Attendance: "attended" | "missed" | null;
+        /** @enum {string} */
+        TaskOutcome: "reached" | "no_answer" | "booked_again" | "not_interested";
+        /**
+         * Format: date
+         * @description A date in Cairo from today to 365 days ahead
+         */
+        DueDate: string;
         /**
          * @description Who created it
          * @enum {string}
@@ -789,7 +917,7 @@ export interface components {
         /** @enum {string} */
         UnavailableReason: "past" | "too_far" | "holiday" | "doctor_off" | "outside_hours" | "not_a_start_time" | "taken";
         /** @enum {string} */
-        ErrorCode: "validation_failed" | "invalid_phone" | "no_session" | "session_expired" | "bad_service_key" | "manager_only" | "not_found" | "clinic_not_found" | "call_not_found" | "slot_unavailable" | "same_slot" | "appointment_changed" | "appointment_in_past" | "appointment_cancelled" | "doctor_has_appointments" | "patient_exists" | "account_exists" | "wrong_login" | "not_logged_in" | "too_many_logins" | "call_id_taken" | "call_ended" | "emergency_call" | "confirm_needs_new_turn" | "proposal_closed" | "proposal_expired" | "visitor_limit_reached" | "daily_limit_reached" | "too_many_searches" | "internal_error" | "demo_full";
+        ErrorCode: "validation_failed" | "invalid_phone" | "no_session" | "session_expired" | "bad_service_key" | "manager_only" | "not_found" | "clinic_not_found" | "call_not_found" | "slot_unavailable" | "same_slot" | "appointment_changed" | "appointment_in_past" | "appointment_cancelled" | "appointment_not_started" | "task_closed" | "doctor_has_appointments" | "patient_has_appointments" | "patient_exists" | "account_exists" | "wrong_login" | "not_logged_in" | "too_many_logins" | "call_id_taken" | "call_ended" | "emergency_call" | "confirm_needs_new_turn" | "proposal_closed" | "proposal_expired" | "visitor_limit_reached" | "daily_limit_reached" | "too_many_searches" | "internal_error" | "demo_full";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -898,9 +1026,10 @@ export interface components {
             endsAt: components["schemas"]["Instant"];
             /** @enum {string} */
             status: "booked" | "cancelled";
+            attendance: components["schemas"]["Attendance"];
             source: components["schemas"]["Source"];
         };
-        /** @description What the AI service gets. It never learns which record the patient has */
+        /** @description What the AI service gets. It never learns which record the patient has, or who came */
         CallAppointment: {
             id: components["schemas"]["Id"];
             doctorId: components["schemas"]["Id"];
@@ -944,8 +1073,29 @@ export interface components {
             role: components["schemas"]["Role"];
             createdAt: components["schemas"]["Instant"];
         };
+        Task: {
+            id: components["schemas"]["Id"];
+            patientId: components["schemas"]["Id"];
+            patientName: string;
+            patientPhone: components["schemas"]["Phone"];
+            /** @enum {string} */
+            reason: "missed_appointment" | "by_hand";
+            /** @description Start of the missed appointment */
+            missedAt: components["schemas"]["Instant"] | null;
+            /** @description What staff wrote. Null for a missed appointment */
+            text: string | null;
+            dueOn: components["schemas"]["LocalDate"];
+            /** @enum {string} */
+            status: "open" | "done";
+            outcome: components["schemas"]["TaskOutcome"] | null;
+            note: string | null;
+            createdAt: components["schemas"]["Instant"];
+            doneAt: components["schemas"]["Instant"] | null;
+        };
         PatientDetail: {
             patient: components["schemas"]["Patient"];
+            /** @description Other patients on the same number with the same first name */
+            duplicates: components["schemas"]["Patient"][];
             /** @description Booked and not started, soonest first */
             upcoming: components["schemas"]["Appointment"][];
             /** @description Started or cancelled, newest first */
@@ -954,6 +1104,8 @@ export interface components {
             calls: components["schemas"]["CallSummary"][];
             /** @description Those that are not done, newest first */
             callbacks: components["schemas"]["Callback"][];
+            /** @description Open ones by day, then closed ones, newest first */
+            tasks: components["schemas"]["Task"][];
             /** @description Newest first */
             notes: components["schemas"]["PatientNote"][];
         };
@@ -998,6 +1150,17 @@ export interface components {
         Callback: {
             id: components["schemas"]["Id"];
             callId: components["schemas"]["Id"];
+            reason: components["schemas"]["CallbackReason"];
+            name: string | null;
+            phone: components["schemas"]["Phone"] | null;
+            summary: string;
+            status: components["schemas"]["CallbackStatus"];
+            createdAt: components["schemas"]["Instant"];
+        };
+        FollowUpCallback: {
+            id: components["schemas"]["Id"];
+            callId: components["schemas"]["Id"];
+            patientId: components["schemas"]["Id"] | null;
             reason: components["schemas"]["CallbackReason"];
             name: string | null;
             phone: components["schemas"]["Phone"] | null;
@@ -1165,6 +1328,15 @@ export interface components {
                 "application/json": components["schemas"]["Patient"];
             };
         };
+        /** @description The task as saved */
+        Task: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Task"];
+            };
+        };
         /** @description Who is logged in now */
         Account: {
             headers: {
@@ -1214,6 +1386,7 @@ export interface components {
         AppointmentId: components["schemas"]["Id"];
         CallId: components["schemas"]["Id"];
         PatientId: components["schemas"]["Id"];
+        TaskId: components["schemas"]["Id"];
         DoctorId: components["schemas"]["Id"];
     };
     requestBodies: never;
@@ -1443,6 +1616,27 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    setAttendance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointmentId: components["parameters"]["AppointmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    attendance: components["schemas"]["Attendance"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Appointment"];
+            default: components["responses"]["Error"];
+        };
+    };
     addPatient: {
         parameters: {
             query?: never;
@@ -1521,6 +1715,32 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    deletePatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        deleted: true;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     updatePatient: {
         parameters: {
             query?: never;
@@ -1535,6 +1755,27 @@ export interface operations {
                 "application/json": {
                     name?: components["schemas"]["PersonName"];
                     phone?: components["schemas"]["PhoneInput"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Patient"];
+            default: components["responses"]["Error"];
+        };
+    };
+    mergePatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fromPatientId: components["schemas"]["Id"];
                 };
             };
         };
@@ -1591,6 +1832,95 @@ export interface operations {
                     "application/json": components["schemas"]["PatientNote"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    addPatientTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: components["parameters"]["PatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    dueOn: components["schemas"]["DueDate"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Task"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Callbacks ordered like /v1/callbacks, and tasks ordered open first by due date */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        callbacks: components["schemas"]["FollowUpCallback"][];
+                        tasks: components["schemas"]["Task"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    moveTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    dueOn: components["schemas"]["DueDate"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Task"];
+            default: components["responses"]["Error"];
+        };
+    };
+    closeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    outcome: components["schemas"]["TaskOutcome"];
+                    note: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Task"];
             default: components["responses"]["Error"];
         };
     };
@@ -1827,6 +2157,12 @@ export interface operations {
                             reason: components["schemas"]["CallbackReason"];
                             count: number;
                         }[];
+                        /** @description Started appointments that were not cancelled, sample data included */
+                        attendance: {
+                            attended: number;
+                            missed: number;
+                            notMarked: number;
+                        };
                     };
                 };
             };

@@ -6,6 +6,7 @@ import { api, ApiError } from '@/api/client';
 import type { Appointment, AppointmentChange, Doctor, Patient, Slot } from '@/api/types';
 import { addDays, BOOKING_DAYS, dateOf, isDate, timeOf, toMinutes } from '@/lib/time';
 import { clock, dayLabel, errorWords, instantLabel, unavailableWords, unsureWords } from '@/lib/words';
+import { AttendancePicker } from './attendance-picker';
 import { useDashboard, useData } from './dashboard';
 import { FormField, focusFirstError } from './form-field';
 import { PhoneNumber } from './phone-number';
@@ -197,6 +198,7 @@ export function AppointmentDialog({
         </div>
       ) : (
         <form ref={form} noValidate onSubmit={save} className="flex flex-col gap-16">
+          {old && started && old.status === 'booked' && <AttendancePicker appointment={old} />}
           <FormField id={`${id}-doctor`} label="الدكتور">
             {(field) => (
               <select

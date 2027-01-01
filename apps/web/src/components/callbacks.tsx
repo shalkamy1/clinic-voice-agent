@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { api, ApiError } from '@/api/client';
 import type { Callback, CallbackStatus } from '@/api/types';
+
+type CallbackItem = Callback & { patientId?: string | null };
 import { turnSoundOn, useSoundOn } from '@/lib/sound';
 import { ago, callbackStatusWords, errorWords, reasonWords } from '@/lib/words';
 import { useDashboard } from './dashboard';
@@ -44,7 +46,7 @@ function StatusPicker({ callback, change }: { callback: Callback; change: (statu
   );
 }
 
-function Contact({ callback }: { callback: Callback }) {
+function Contact({ callback, linkPatient = false }: { callback: CallbackItem; linkPatient?: boolean }) {
   return (
     <span className="flex flex-wrap items-center gap-x-16 text-14">
       {callback.phone ? (
@@ -53,6 +55,11 @@ function Contact({ callback }: { callback: Callback }) {
         </a>
       ) : (
         <span className="text-ink-3">مفيش رقم</span>
+      )}
+      {linkPatient && callback.patientId && (
+        <Link className="link" href={`/patients/${callback.patientId}`}>
+          صفحة المريض
+        </Link>
       )}
       <Link className="link" href={`/calls/${callback.callId}`}>
         المكالمة
@@ -97,7 +104,15 @@ function NewEmergency({ callback }: { callback: Callback }) {
   );
 }
 
-export function CallbackRow({ callback, box = false }: { callback: Callback; box?: boolean }) {
+export function CallbackRow({
+  callback,
+  box = false,
+  linkPatient = false,
+}: {
+  callback: CallbackItem;
+  box?: boolean;
+  linkPatient?: boolean;
+}) {
   const { nowMs } = useDashboard();
   const { change, error } = useStatusChange(callback);
   const urgent = callback.reason === 'emergency';
@@ -112,7 +127,7 @@ export function CallbackRow({ callback, box = false }: { callback: Callback; box
         {callback.summary}
       </p>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-12">
-        <Contact callback={callback} />
+        <Contact callback={callback} linkPatient={linkPatient} />
         <StatusPicker callback={callback} change={change} />
       </div>
       {error && (
@@ -140,7 +155,13 @@ function SoundNote() {
 const isUrgent = (callback: Callback) => callback.reason === 'emergency' && callback.status !== 'done';
 
 /** Emergencies that nobody has finished. First on the page on every screen size. */
-export function Emergencies({ callbacks }: { callbacks: Callback[] | undefined }) {
+export function Emergencies({
+  callbacks,
+  linkPatient = false,
+}: {
+  callbacks: CallbackItem[] | undefined;
+  linkPatient?: boolean;
+}) {
   const urgent = callbacks?.filter(isUrgent) ?? [];
   return (
     <section aria-label="الطوارئ" className="flex flex-col gap-8">
@@ -150,7 +171,7 @@ export function Emergencies({ callbacks }: { callbacks: Callback[] | undefined }
             callback.status === 'new' ? (
               <NewEmergency key={callback.id} callback={callback} />
             ) : (
-              <CallbackRow key={callback.id} callback={callback} box />
+              <CallbackRow key={callback.id} callback={callback} box linkPatient={linkPatient} />
             ),
           )}
         </ul>

@@ -32,7 +32,7 @@ function useFreshIds(schedule: Schedule | undefined): ReadonlySet<string> {
 }
 
 export function SchedulePage() {
-  const { now } = useDashboard();
+  const { now, nowMs } = useDashboard();
   const asked = useSearchParams().get('date');
   const date = isDate(asked) ? asked : now.date;
   const goTo = (next: string) => {
@@ -156,6 +156,7 @@ export function SchedulePage() {
             actions={actions}
             selectedId={paper?.kind === 'change' ? paper.appointment.id : undefined}
             freshIds={freshIds}
+            nowMs={nowMs}
           />
         ) : day.data ? (
           !day.data.holiday && (

@@ -97,13 +97,56 @@ for (const width of SIZES) {
         cy.visit(`/patients/${id}`);
       });
       cy.contains('ممكن يكون نفس الشخص');
-      cy.contains('h2', 'مستني مكالمة');
+      cy.contains('section', 'المتابعة').contains('بتسأل عن تقسيط التقويم');
       shot('patient-request', width);
       cy.visit('/patients');
       cy.get('#patient-search').type('رانيا');
       cy.contains('ul a', 'رانيا عادل').click();
       cy.contains('section', 'المكالمات').contains('a', 'اتحجز ميعاد');
       shot('patient', width);
+    });
+
+    it('who came, and the follow-up of a patient', () => {
+      cy.openClinic();
+      cy.request('POST', '/api/v1/patients/search', { query: 'كمال فتحي', status: null, page: 1 }).its('body.patients.0.id').then((id: string) => {
+        cy.request('/api/v1/session').its('body.now').then((now: string) => {
+          const add = (text: string) => cy.request('POST', `/api/v1/patients/${id}/tasks`, { text, dueOn: now.slice(0, 10) });
+          add('نكلم التأمين ونسأل عن الموافقة على ميعاد التركيب، ونرجع للمريض قبل ما ييجي عشان ميستناش في العيادة من غير لازمة.');
+          add('ابعتله عنوان الفرع').its('body.id').then((task: string) =>
+            cy.request('POST', `/api/v1/tasks/${task}/close`, { outcome: 'reached', note: 'وصله، وهييجي في ميعاده.' }));
+          cy.visit(`/patients/${id}`);
+        });
+      });
+      cy.contains('summary', 'مهام اتقفلت').click();
+      shot('patient-tasks', width);
+      cy.contains('button', 'اقفل المهمة').click();
+      cy.contains('dialog button', 'اقفل المهمة').click();
+      cy.contains('dialog label', 'مردش').click();
+      cy.checkPage();
+      cy.screenshot(`task-close-${width}`, { capture: 'viewport', overwrite: true });
+      cy.get('dialog button[aria-label="اقفل من غير حفظ"]').click();
+      cy.contains('button', 'مهمة جديدة').click();
+      cy.contains('dialog button', 'ضيف المهمة').click();
+      cy.contains('اكتب المطلوب يتعمل');
+      cy.checkPage();
+      cy.screenshot(`task-new-${width}`, { capture: 'viewport', overwrite: true });
+      cy.get('dialog button[aria-label="اقفل من غير حفظ"]').click();
+      cy.contains('section', 'المواعيد السابقة').contains('button', 'ماجاش').click();
+      cy.contains('dialog', 'المتابعة بتاعته في صفحة المريض').should('be.visible');
+      cy.checkPage();
+      cy.screenshot(`attendance-${width}`, { capture: 'viewport', overwrite: true });
+      cy.request('/api/v1/session').its('body.now').then((now: string) => {
+        const day = new Date(`${now.slice(0, 10)}T00:00:00Z`);
+        do day.setUTCDate(day.getUTCDate() - 1);
+        while (day.getUTCDay() === 5);
+        cy.visit(`/schedule?date=${day.toISOString().slice(0, 10)}`);
+      });
+      cy.contains('ol button', 'حضر');
+      shot('schedule-past', width);
+      cy.visit('/follow-up');
+      cy.contains('h1', 'المتابعة');
+      cy.contains('section', 'متأخرة').contains('كمال فتحي');
+      shot('follow-up', width);
     });
 
     it('the account of a patient', () => {

@@ -16,6 +16,8 @@ export interface Appointment {
   start: number;
   end: number;
   status: 'booked' | 'cancelled';
+  /** Null until somebody marks it */
+  attendance: 'attended' | 'missed' | null;
   source: 'ai' | 'dashboard' | 'seed';
 }
 
@@ -30,6 +32,7 @@ interface AppointmentRow {
   starts_at: number;
   ends_at: number;
   status: Appointment['status'];
+  attendance: Appointment['attendance'];
   source: Appointment['source'];
 }
 
@@ -58,6 +61,7 @@ export async function findAppointments(
     start: row.starts_at,
     end: row.ends_at,
     status: row.status,
+    attendance: row.attendance,
     source: row.source,
   }));
 }
@@ -122,10 +126,14 @@ export function appointmentSlotDto(appointment: Appointment): object {
 
 /** For the dashboard. */
 export function appointmentDto(appointment: Appointment): object {
-  return { ...callAppointmentDto(appointment), patientId: appointment.patientId };
+  return {
+    ...callAppointmentDto(appointment),
+    patientId: appointment.patientId,
+    attendance: appointment.attendance,
+  };
 }
 
-/** For the AI service, which must not learn that the patient has a record. */
+/** For the AI service, which must not learn that the patient has a record, or who came (rule C-2). */
 export function callAppointmentDto(appointment: Appointment): object {
   return {
     id: appointment.id,

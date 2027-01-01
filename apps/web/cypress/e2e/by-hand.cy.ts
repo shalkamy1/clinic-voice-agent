@@ -207,7 +207,7 @@ it('leads from the empty list to the page for calling, and shows zero totals', (
   cy.contains('button', 'اتصل بالصوت').should('be.visible');
   cy.contains('button', 'اكتب رسالة').should('be.visible');
   cy.contains('nav a', 'الإجمالي').click();
-  cy.get('tbody td').each((cell) => expect(cell.text()).to.equal('0'));
+  cy.contains('table', 'من أول ما النسخة اتفتحت').find('tbody td').each((cell) => expect(cell.text()).to.equal('0'));
   cy.visit('/calls/not-a-call');
   cy.contains('المكالمة دي مش موجودة').should('be.visible');
   cy.contains('الاتصال مقطوع').should('not.exist');
@@ -333,4 +333,117 @@ it('adds a patient, books without typing the name again, and corrects the name',
   cy.contains('dialog', 'في مريض متسجل بنفس الاسم والرقم').contains('a', 'افتح صفحته').click();
   cy.contains('h1', 'منى عبد السلام فؤاد').should('be.visible');
   cy.checkPage();
+});
+
+it('marks who came, and follows up on who did not', () => {
+  const followUp = () => cy.contains('section', 'المتابعة');
+  const visits = () => cy.contains('section', 'المواعيد السابقة');
+  cy.visit('/patients');
+  cy.get('#patient-search').type('كمال فتحي');
+  cy.contains('ul a', 'كمال فتحي').should('contain', 'محتاج متابعة').click();
+  // The sample data has one appointment that was missed on an earlier day.
+  followUp().should('contain', 'ماجاش ميعاد').and('contain', 'متأخرة من');
+  visits().contains('button', 'ماجاش').click();
+  dialog().contains('button', 'ماجاش').should('have.attr', 'aria-pressed', 'true');
+  dialog().contains('button', 'حضر').click();
+  dialog().contains('button', 'حضر').should('have.attr', 'aria-pressed', 'true').and('have.focus');
+  cy.get('dialog button[aria-label="اقفل من غير حفظ"]').click();
+  followUp().should('contain', 'مفيش متابعة مطلوبة');
+
+  visits().contains('button', 'حضر').click();
+  dialog().contains('button', 'ماجاش').click();
+  dialog().contains('button', 'ماجاش').should('have.attr', 'aria-pressed', 'true');
+  cy.get('dialog button[aria-label="اقفل من غير حفظ"]').click();
+  followUp().contains('li', 'ماجاش ميعاد').should('contain', 'النهارده').contains('button', 'اقفل المهمة').click();
+
+  // Closing needs an answer. No answer on the phone can also wait for tomorrow.
+  dialog().contains('button', 'اقفل المهمة').click();
+  dialog().contains('اختار حصل إيه.').should('be.visible');
+  cy.focused().should('have.attr', 'type', 'radio');
+  dialog().contains('label', 'مردش').click();
+  dialog().contains('button', 'انقلها لبكرة').click();
+  cy.get('dialog').should('not.exist');
+  followUp().contains('li', 'ماجاش ميعاد').should('contain', 'بكرة').contains('button', 'اقفل المهمة').click();
+  dialog().contains('label', 'كلمناه').click();
+  dialog().contains('label', 'ملاحظة').next('textarea').type('هييجي الأسبوع الجاي');
+  dialog().contains('button', 'اقفل المهمة').click();
+  cy.get('dialog').should('not.exist');
+  followUp().should('contain', 'مفيش متابعة مطلوبة').contains('summary', 'اتقفلت').click();
+  followUp().contains('li', 'كلمناه').should('contain', 'هييجي الأسبوع الجاي');
+
+  followUp().contains('button', 'مهمة جديدة').click();
+  field('المهمة').should('have.focus');
+  dialog().contains('button', 'ضيف المهمة').click();
+  field('المهمة').should('have.attr', 'aria-invalid', 'true').and('have.focus').type('نبعتله عنوان الفرع');
+  dialog().contains('button', 'ضيف المهمة').click();
+  cy.get('dialog').should('not.exist');
+  followUp().contains('li', 'نبعتله عنوان الفرع').should('contain', 'النهارده');
+
+  cy.contains('nav a', 'الإجمالي').click();
+  cy.contains('table', 'الحضور').contains('tr', 'ماجاش').should('contain', '1');
+});
+
+it('shows overdue tasks, callbacks and closed items on the unified follow-up page', () => {
+  cy.contains('nav a', 'المتابعة').click();
+  cy.contains('h1', 'المتابعة').should('be.visible');
+  cy.contains('section', 'متأخرة').contains('li', 'كمال فتحي').should('contain', 'ماجاش ميعاد');
+  cy.checkPage();
+
+  cy.contains('section', 'متأخرة').contains('button', 'اقفل المهمة').click();
+  dialog().contains('label', 'مردش').click();
+  dialog().contains('button', 'انقلها لبكرة').click();
+  cy.get('dialog').should('not.exist');
+  cy.contains('section', 'متأخرة').should('not.exist');
+  cy.contains('section', 'بعدين').contains('li', 'كمال فتحي').should('contain', 'بكرة').contains('button', 'اقفل المهمة').click();
+  dialog().contains('label', 'كلمناه').click();
+  dialog().contains('button', 'اقفل المهمة').click();
+  cy.get('dialog').should('not.exist');
+  cy.contains('summary', 'خلصوا (1)').click();
+  cy.contains('details li', 'كلمناه').should('be.visible');
+});
+
+it('merges duplicate patients after reviewing both, and lets only managers merge or delete', () => {
+  cy.visit('/patients');
+  cy.get('#patient-search').type('نهى رمزي');
+  cy.contains('ul a', 'نهى رمزي السيد').click();
+  cy.contains('button', 'راجع وادمج').should('be.visible');
+  cy.contains('button', 'امسح المريض').should('be.visible');
+
+  // Receptionist cannot merge or delete.
+  cy.get('#role').select('موظف استقبال');
+  cy.contains('الدمج للمدير بس.').should('be.visible');
+  cy.contains('button', 'راجع وادمج').should('not.exist');
+  cy.contains('button', 'امسح المريض').should('not.exist');
+
+  cy.get('#role').select('مدير');
+  cy.contains('button', 'راجع وادمج').click();
+  dialog().contains('نهى رمزي السيد').should('be.visible');
+  dialog().contains('label', /^نهى رمزي(?!\s+السيد)/).click();
+  dialog().contains('button', 'ادمج الملفين').click();
+  cy.get('dialog').should('not.exist');
+  cy.contains('h1', 'نهى رمزي').should('be.visible');
+  cy.contains('في ملف تاني على نفس الرقم').should('not.exist');
+  cy.checkPage();
+});
+
+it('blocks deleting a patient with upcoming appointments, and deletes one without', () => {
+  // Patient with upcoming appointment cannot be deleted.
+  cy.visit('/patients');
+  cy.get('#patient-search').type('أحمد سمير');
+  cy.contains('ul a', 'أحمد سمير').click();
+  cy.contains('button', 'امسح المريض').click();
+  dialog().contains('مينفعش تمسح المريض ده عشان عنده مواعيد جاية').should('be.visible');
+  dialog().contains('button', 'ارجع لصفحة المريض').click();
+  cy.get('dialog').should('not.exist');
+
+  // Patient without upcoming appointments can be deleted.
+  cy.visit('/patients');
+  cy.get('#patient-search').type('كمال فتحي');
+  cy.contains('ul a', 'كمال فتحي').click();
+  cy.contains('button', 'امسح المريض').click();
+  dialog().contains('المسح نهائي ومش هيرجع').should('be.visible');
+  dialog().contains('button', 'امسح المريض نهائي').click();
+  cy.location('pathname').should('eq', '/patients');
+  cy.get('#patient-search').type('كمال فتحي');
+  cy.contains('مفيش مريض بالبحث ده').should('be.visible');
 });

@@ -200,6 +200,7 @@ describe('the end of a call', () => {
       calls: 4,
       bookings: 3,
       handovers: 2,
+      attendance: expect.any(Object),
       handoverReasons: [{ reason: 'angry', count: 1 }, { reason: 'emergency', count: 1 }],
     });
   });

@@ -5,7 +5,7 @@ import { buildBook, summarise } from '@/lib/book';
 import { hoursProblems } from '@/lib/hours';
 import { addDays, cairoTime, isDate } from '@/lib/time';
 import { dateFormat, isPrice, readPrice, timeFormat } from '@/lib/typed';
-import { ago, appointmentsWord, clock, count, dayLabel, errorWords } from '@/lib/words';
+import { ago, appointmentsWord, clock, count, dayLabel, dueWords, errorWords } from '@/lib/words';
 
 const doctor = (id: string, appointmentMinutes: number, active = true): Doctor => ({
   id, nameAr: id, nameEn: id, specialty: 'general', appointmentMinutes, active,
@@ -13,7 +13,7 @@ const doctor = (id: string, appointmentMinutes: number, active = true): Doctor =
 const booking = (doctorId: string, start: string, end: string, date = '2026-12-28'): Appointment => ({
   patientId: 'p', id: `${doctorId}-${start}`, doctorId, doctorNameAr: '', doctorNameEn: '', patientName: 'أحمد سمير',
   patientPhone: '01000000001', startsAt: `${date}T${start}:00+02:00`,
-  endsAt: `${end === '00:00' ? addDays(date, 1) : date}T${end}:00+02:00`, status: 'booked', source: 'seed',
+  endsAt: `${end === '00:00' ? addDays(date, 1) : date}T${end}:00+02:00`, status: 'booked', attendance: null, source: 'seed',
 });
 const day = (...doctors: Schedule['doctors']): Schedule => ({ date: '2026-12-28', holiday: null, doctors });
 const kinds = (book: ReturnType<typeof buildBook>, column = 0) =>
@@ -48,6 +48,12 @@ describe('words', () => {
     const now = Date.parse('2026-12-28T12:00:00+02:00');
     expect(ago('2026-12-28T11:57:10+02:00', now)).toBe('من دقيقتين');
     expect(ago('2026-12-28T12:00:20+02:00', now)).toBe('دلوقتي');
+  });
+  test('when a task is due', () => {
+    const due = (date: string) => dueWords(date, '2026-12-31');
+    expect([due('2026-12-31'), due('2027-01-01'), due('2027-01-02'), due('2026-12-30')]).toEqual([
+      'النهارده', 'بكرة', 'السبت 2 يناير', 'متأخرة من الأربع 30 ديسمبر',
+    ]);
   });
   test('a taken time says why and what to do', () => {
     expect(errorWords(new ApiError('slot_unavailable', { reason: 'holiday' }))).toBe('العيادة إجازة في اليوم ده. اختار وقت تاني.');

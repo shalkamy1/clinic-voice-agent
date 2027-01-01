@@ -4,6 +4,7 @@ import type {
   AccountCallDetail,
   Appointment,
   AppointmentChange,
+  Attendance,
   Callback,
   CallbackStatus,
   CallDetail,
@@ -12,6 +13,7 @@ import type {
   DoctorChange,
   ErrorCode,
   ErrorDetails,
+  FollowUp,
   FreeTimes,
   Holiday,
   Insurer,
@@ -20,6 +22,7 @@ import type {
   NewAppointment,
   NewDoctor,
   NewPatient,
+  NewTask,
   Patient,
   PatientBooking,
   PatientChange,
@@ -33,6 +36,8 @@ import type {
   Session,
   Settings,
   Stats,
+  Task,
+  TaskEnd,
   Updates,
   WeekdayRange,
 } from './types';
@@ -103,6 +108,10 @@ export const api = {
     send<Appointment>('PATCH', `/appointments/${id}`, change),
   cancelAppointment: (id: string) => send<Appointment>('POST', `/appointments/${id}/cancel`),
 
+  /** Safe to repeat: the API makes one task for one missed appointment. */
+  setAttendance: (id: string, attendance: Attendance) =>
+    send<Appointment>('PUT', `/appointments/${id}/attendance`, { attendance }),
+
   /** A search is sent in the body, so that names never get into an address or a log. */
   searchPatients: (search: PatientSearch, signal?: AbortSignal) =>
     send<PatientPage>('POST', '/patients/search', search, signal),
@@ -113,6 +122,13 @@ export const api = {
   bookForPatient: (id: string, booking: PatientBooking) =>
     send<Appointment>('POST', `/patients/${id}/appointments`, booking),
   addNote: (id: string, text: string) => send<PatientNote>('POST', `/patients/${id}/notes`, { text }),
+  mergePatient: (id: string, fromPatientId: string) =>
+    send<Patient>('POST', `/patients/${id}/merge`, { fromPatientId }),
+  deletePatient: (id: string) => send<{ deleted: true }>('DELETE', `/patients/${id}`),
+  followUp: (signal?: AbortSignal) => send<FollowUp>('GET', '/follow-up', undefined, signal),
+  addTask: (id: string, task: NewTask) => send<Task>('POST', `/patients/${id}/tasks`, task),
+  moveTask: (id: string, dueOn: string) => send<Task>('PATCH', `/tasks/${id}`, { dueOn }),
+  closeTask: (id: string, end: TaskEnd) => send<Task>('POST', `/tasks/${id}/close`, end),
 
   account: (signal?: AbortSignal) => send<{ account: Account | null }>('GET', '/account', undefined, signal),
   register: (account: NewAccount) => send<{ account: Account | null }>('POST', '/account', account),

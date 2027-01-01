@@ -9,7 +9,7 @@ for (const [name, width, height] of [['phone', 390, 844], ['small phone', 320, 6
     cy.screenshot(`schedule-${width}`, { capture: 'viewport', overwrite: true });
     cy.contains('button', 'ميعاد جديد').click();
     cy.checkPage();
-    for (const path of ['/patients', '/calls', '/patient', '/totals', '/settings?part=clinic', '/settings?part=doctors', '/settings?part=holidays', '/settings?part=prices']) {
+    for (const path of ['/patients', '/follow-up', '/calls', '/patient', '/totals', '/settings?part=clinic', '/settings?part=doctors', '/settings?part=holidays', '/settings?part=prices']) {
       cy.visit(path);
       cy.get('h1').should('be.visible');
       cy.checkPage();

@@ -66,6 +66,7 @@ function labels(startsAt: string) {
 // ---- One clinic copy ----------------------------------------------------------------------
 
 type Known = Pick<Schemas['Patient'], 'id' | 'name' | 'phone' | 'source' | 'createdAt' | 'possibleDuplicate'>;
+type Task = Omit<Schemas['Task'], 'patientName' | 'patientPhone' | 'status'> & { appointmentId: string | null };
 interface Copy {
   id: string;
   role: Schemas['Role'];
@@ -77,6 +78,8 @@ interface Copy {
   bookings: number;
   patients: Known[];
   notes: (Schemas['PatientNote'] & { patientId: string })[];
+  tasks: Task[];
+  callbackPatients: Map<string, string | null>;
   accounts: (Schemas['Account'] & { password: string; tries: number })[];
   /** Call ID to account ID */
   callsOf: Map<string, string>;
@@ -87,6 +90,8 @@ let full = false;
 let silent = false;
 
 const NAMES = ['أحمد سمير', 'فاطمة حسن', 'محمود علي', 'نورا إبراهيم', 'يوسف خالد', 'هدى مصطفى', 'عمر فاروق', 'سلمى طارق', 'حسن عبد الله', 'ليلى أشرف', 'مروان سعيد', 'دينا وائل'];
+/** Only in the past, as in the seed of the real API */
+const PAST_NAMES = [['كمال فتحي', '15'], ['هالة فؤاد', '13'], ['آدم كريم', '13'], ['ليان كريم', '13'], ['نهى رمزي', '16'], ['نهى رمزي السيد', '16']];
 
 function week(days: number[], ...ranges: [string, string][]): Schemas['WeekdayRange'][] {
   return days.flatMap((day) => ranges.map(([start, end]) => ({ weekday: day, start, end })));
@@ -99,7 +104,7 @@ function newCopy(): Copy {
     ({ doctor: { id: randomUUID(), nameAr, nameEn, specialty, appointmentMinutes, active: true }, hours });
   const copy: Copy = {
     id: randomUUID(), role: 'manager', revision: 1, expires: nowMs() + 86_400_000, appointments: [], calls: [], bookings: 0,
-    patients: [], notes: [], accounts: [], callsOf: new Map(),
+    patients: [], notes: [], tasks: [], callbackPatients: new Map(), accounts: [], callsOf: new Map(),
     settings: {
       clinic: { nameAr: 'عيادة سنان التجريبية', nameEn: 'Senan Demo Dental Clinic', addressAr: '12 شارع النموذج، القاهرة', addressEn: '12 Example Street, Cairo', phone: '01000000000' },
       specialties: [
@@ -122,18 +127,19 @@ function newCopy(): Copy {
     },
   };
   setOpeningHours(copy.settings);
-  let patient = 0;
-  for (let day = 0; day <= 3; day++) {
-    for (const { doctor: d } of copy.settings.doctors) {
-      const starts = startTimes(copy, d.id, addDays(date, day));
-      for (const index of [1, 4, 10]) {
-        const start = starts[index];
-        if (start === undefined) continue;
-        const n = patient++ % NAMES.length;
-        keep(copy, appointment(copy, d.id, at(addDays(date, day), start), NAMES[n]!, `010000000${String(n + 1).padStart(2, '0')}`, 'seed'));
-      }
-    }
-  }
+  const slots = (from: number) => [0, 1, 2, 3].flatMap((day) => copy.settings.doctors.flatMap(({ doctor: d }) => {
+    const starts = startTimes(copy, d.id, addDays(date, from + day));
+    return [1, 4, 10].flatMap((index) => starts[index] === undefined ? [] : [{ doctorId: d.id, startsAt: at(addDays(date, from + day), starts[index]) }]);
+  }));
+  const put = ({ doctorId, startsAt }: { doctorId: string; startsAt: string }, name: string, end: string, attendance: Appointment['attendance']) =>
+    keep(copy, { ...appointment(copy, doctorId, startsAt, name, `010000000${end}`, 'seed'), attendance });
+  const usual = (n: number): [string, string] => [NAMES[n % NAMES.length]!, String((n % NAMES.length) + 1).padStart(2, '0')];
+  slots(-4).forEach((slot, n, { length }) => {
+    const [name, end] = PAST_NAMES[n] ?? usual(n - PAST_NAMES.length);
+    const made = put(slot, name!, end!, n === 0 ? 'missed' : n === length - 1 ? null : 'attended');
+    if (n === 0) addMissed(copy, made, made.startsAt.slice(0, 10));
+  });
+  slots(0).forEach((slot, n) => put(slot, ...usual(n), null));
   return copy;
 }
 
@@ -174,7 +180,7 @@ function appointment(copy: Copy, doctorId: string, startsAt: string, patientName
   const { doctor } = doctorOf(copy, doctorId);
   return {
     id: randomUUID(), patientId: '', doctorId, doctorNameAr: doctor.nameAr, doctorNameEn: doctor.nameEn, patientName, patientPhone, startsAt,
-    endsAt: instant(Date.parse(startsAt) + doctor.appointmentMinutes * 60_000), status: 'booked', source,
+    endsAt: instant(Date.parse(startsAt) + doctor.appointmentMinutes * 60_000), status: 'booked', attendance: null, source,
   };
 }
 /** Adds an appointment for the patient with this name and number, or for a new one. */
@@ -185,31 +191,76 @@ function keep(copy: Copy, made: Appointment): Appointment {
   return made;
 }
 const plain = (name: string) =>
-  name.replace(/[\u064B-\u065F\u0640\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim().toLowerCase();
-const known = (copy: Copy, name: string | null, number: string | null) =>
-  copy.patients.find((p) => name && p.phone === number && plain(p.name) === plain(name));
+  name.replace(/[\u064B-\u065F\u0640\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim().replace(/\s+/g, ' ').toLowerCase();
+const firstWord = (name: string) => plain(name).split(' ')[0]!;
+const known = (copy: Copy, name: string | null, number: string | null) => {
+  const matches = copy.patients.filter((p) => name && p.phone === number && plain(p.name) === plain(name));
+  return matches.length === 1 ? matches[0] : undefined;
+};
+function recomputeDuplicates(copy: Copy, number: string) {
+  const rows = copy.patients.filter((p) => p.phone === number);
+  rows.forEach((row, index) => {
+    row.possibleDuplicate = rows.slice(0, index).some((earlier) => firstWord(earlier.name) === firstWord(row.name));
+  });
+}
 function addPatient(copy: Copy, name: string, number: string, source: Known['source']): Known {
-  const possibleDuplicate = copy.patients.some((p) => p.phone === number && plain(p.name).split(' ')[0] === plain(name).split(' ')[0]);
+  const possibleDuplicate = copy.patients.some((p) => p.phone === number && firstWord(p.name) === firstWord(name));
   const made = { id: randomUUID(), name, phone: number, source, createdAt: instant(nowMs()), possibleDuplicate };
   copy.patients.push(made);
   return made;
+}
+function newTask(copy: Copy, made: Pick<Task, 'patientId' | 'appointmentId' | 'missedAt' | 'text' | 'dueOn'>): Task {
+  const task: Task = {
+    id: randomUUID(), reason: made.appointmentId ? 'missed_appointment' : 'by_hand', outcome: null, note: null,
+    createdAt: instant(nowMs()), doneAt: null, ...made,
+  };
+  copy.tasks.push(task);
+  return task;
+}
+function addMissed(copy: Copy, { id, patientId, startsAt }: Appointment, dueOn: string) {
+  if (!copy.tasks.some((t) => t.appointmentId === id)) newTask(copy, { patientId, appointmentId: id, missedAt: startsAt, text: null, dueOn });
+}
+function taskNow(copy: Copy, task: Task): Schemas['Task'] {
+  const { id, patientId, reason, missedAt, text: words, dueOn, outcome, note, createdAt, doneAt } = task;
+  const { name, phone: number } = copy.patients.find((p) => p.id === patientId)!;
+  return {
+    id, patientId, patientName: name, patientPhone: number, reason, missedAt, text: words, dueOn,
+    status: doneAt ? 'done' : 'open', outcome, note, createdAt, doneAt,
+  };
+}
+function dueDate(value: unknown): string {
+  const date = String(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today() || date > addDays(today(), 365)) throw invalid('dueOn', 'must be from today on');
+  return date;
+}
+function callbackPatientId(copy: Copy, callback: Schemas['Callback']): string | null {
+  return copy.callbackPatients.has(callback.id) ? (copy.callbackPatients.get(callback.id) ?? null) : (known(copy, callback.name, callback.phone)?.id ?? null);
 }
 function patientNow(copy: Copy, patient: Known): Schemas['Patient'] {
   const starts = copy.appointments.filter((a) => a.patientId === patient.id && a.status === 'booked').map((a) => a.startsAt).sort((a, b) => Date.parse(a) - Date.parse(b));
   const nextAppointmentAt = starts.find((s) => Date.parse(s) > nowMs()) ?? null;
   const lastAppointmentAt = starts.findLast((s) => Date.parse(s) <= nowMs()) ?? null;
-  const waiting = callbacksOf(copy).some((c) => c.status !== 'done' && known(copy, c.name, c.phone)?.id === patient.id);
-  return { ...patient, nextAppointmentAt, lastAppointmentAt, status: waiting ? 'needs_follow_up' : nextAppointmentAt ? 'booked' : 'no_appointment' };
+  const waiting = callbacksOf(copy).some((c) => c.status !== 'done' && callbackPatientId(copy, c) === patient.id)
+    || copy.tasks.some((t) => t.patientId === patient.id && !t.doneAt);
+  const lastMark = copy.appointments.filter((a) => a.patientId === patient.id && a.attendance)
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))[0]?.attendance;
+  return { ...patient, nextAppointmentAt, lastAppointmentAt, status: waiting ? 'needs_follow_up' : nextAppointmentAt ? 'booked' : (lastMark ?? 'new') };
 }
 function patientDetail(copy: Copy, patient: Known): Schemas['PatientDetail'] {
   const mine = copy.appointments.filter((a) => a.patientId === patient.id).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const upcoming = mine.filter((a) => a.status === 'booked' && Date.parse(a.startsAt) > nowMs());
   const ids = new Set(mine.map((a) => a.id));
-  const isMine = (c: Schemas['Callback'] | null) => !!c && known(copy, c.name, c.phone)?.id === patient.id;
+  const isMine = (c: Schemas['Callback'] | null) => !!c && callbackPatientId(copy, c) === patient.id;
+  const duplicates = copy.patients
+    .filter((p) => p.id !== patient.id && p.phone === patient.phone && firstWord(p.name) === firstWord(patient.name))
+    .map((p) => patientNow(copy, p));
   return {
-    patient: patientNow(copy, patient), upcoming, earlier: mine.filter((a) => !upcoming.includes(a)).reverse(),
+    patient: patientNow(copy, patient), duplicates, upcoming, earlier: mine.filter((a) => !upcoming.includes(a)).reverse(),
     calls: copy.calls.filter((c) => isMine(c.callback) || c.confirmations.some((m) => ids.has(m.appointmentId))).map(({ call }) => call),
     callbacks: callbacksOf(copy).filter((c) => c.status !== 'done' && isMine(c)),
+    tasks: copy.tasks.filter((t) => t.patientId === patient.id)
+      .sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt) || (a.doneAt ? b.doneAt!.localeCompare(a.doneAt) : a.dueOn.localeCompare(b.dueOn)))
+      .map((t) => taskNow(copy, t)),
     notes: copy.notes.filter((n) => n.patientId === patient.id).map(({ id, text: words, role, createdAt }) => ({ id, text: words, role, createdAt })).reverse(),
   };
 }
@@ -413,10 +464,20 @@ function handle({ method, path, query, body, visitor, patient }: Request): Answe
       const rank = (c: Schemas['Callback']) => (c.reason === 'emergency' && c.status !== 'done' ? 0 : { new: 1, called: 2, done: 3 }[c.status]);
       return ok({ callbacks: callbacks.sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt)) });
     }
+    case 'GET /v1/follow-up': {
+      const rank = (c: Schemas['Callback']) => (c.reason === 'emergency' && c.status !== 'done' ? 0 : { new: 1, called: 2, done: 3 }[c.status]);
+      const sortedCallbacks: Schemas['FollowUpCallback'][] = [...callbacks]
+        .sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt))
+        .map((c) => ({ ...c, patientId: callbackPatientId(here, c) }));
+      const sortedTasks = [...here.tasks]
+        .sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt) || (a.doneAt ? b.doneAt!.localeCompare(a.doneAt) : a.dueOn.localeCompare(b.dueOn)))
+        .map((t) => taskNow(here, t));
+      return ok({ callbacks: sortedCallbacks, tasks: sortedTasks });
+    }
     case 'GET /v1/stats': {
       const counts = new Map<Schemas['CallbackReason'], number>();
       callbacks.forEach(({ reason }) => counts.set(reason, (counts.get(reason) ?? 0) + 1));
-      return ok({ calls: here.calls.length, bookings: here.bookings, handovers: callbacks.length, handoverReasons: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count) });
+      return ok({ calls: here.calls.length, bookings: here.bookings, handovers: callbacks.length, handoverReasons: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), attendance: attendance(here) });
     }
     case 'GET /v1/settings': return ok(settings);
   }
@@ -424,7 +485,29 @@ function handle({ method, path, query, body, visitor, patient }: Request): Answe
   if (path.startsWith('/v1/patients')) return patients(here, method, path.slice('/v1/patients'.length), body);
   if (path.startsWith('/v1/account')) return account(here, method, path.slice('/v1/account'.length), body, patient);
 
-  let match = /^\/v1\/appointments\/([^/]+)(\/cancel)?$/.exec(path);
+  let match = /^\/v1\/appointments\/([^/]+)\/attendance$/.exec(path);
+  if (match) {
+    const found = here.appointments.find((a) => a.id === match![1]);
+    if (!found) throw new Refusal(404, 'not_found');
+    if (found.status === 'cancelled') throw new Refusal(409, 'appointment_cancelled');
+    if (Date.parse(found.startsAt) > nowMs()) throw new Refusal(409, 'appointment_not_started');
+    found.attendance = body.attendance as Appointment['attendance'];
+    if (found.attendance === 'missed') addMissed(here, found, today());
+    else here.tasks = here.tasks.filter((t) => t.appointmentId !== found.id || t.doneAt);
+    here.revision++;
+    return ok(found);
+  }
+  match = /^\/v1\/tasks\/([^/]+)(\/close)?$/.exec(path);
+  if (match) {
+    const found = here.tasks.find((t) => t.id === match![1]);
+    if (!found) throw new Refusal(404, 'not_found');
+    if (found.doneAt) throw new Refusal(409, 'task_closed');
+    if (match[2]) Object.assign(found, { outcome: body.outcome, note: body.note, doneAt: instant(nowMs()) });
+    else found.dueOn = dueDate(body.dueOn);
+    here.revision++;
+    return ok(taskNow(here, found));
+  }
+  match = /^\/v1\/appointments\/([^/]+)(\/cancel)?$/.exec(path);
   if (match && (method === 'PATCH' || match[2])) {
     const found = here.appointments.find((a) => a.id === match![1]);
     if (!found) throw new Refusal(404, 'not_found');
@@ -443,10 +526,11 @@ function handle({ method, path, query, body, visitor, patient }: Request): Answe
         if (started) throw new Refusal(409, 'appointment_in_past');
         mustBeFree(here, doctorId, startsAt, found.id);
         const moved = appointment(here, doctorId, startsAt, name, number, found.source);
-        Object.assign(found, { ...moved, id: found.id, patientId: found.patientId });
+        Object.assign(found, { ...moved, id: found.id, patientId: found.patientId, attendance: found.attendance });
       }
       if (name !== found.patientName || number !== found.patientPhone) {
         found.patientId = (known(here, name, number) ?? addPatient(here, name, number, 'dashboard')).id;
+        here.tasks.filter((t) => t.appointmentId === found.id).forEach((t) => { t.patientId = found.patientId; });
       }
       Object.assign(found, { patientName: name, patientPhone: number });
     }
@@ -478,6 +562,12 @@ function handle({ method, path, query, body, visitor, patient }: Request): Answe
   throw new Refusal(404, 'not_found');
 }
 
+function attendance(copy: Copy) {
+  const past = copy.appointments.filter((a) => a.status === 'booked' && Date.parse(a.startsAt) <= nowMs());
+  const number = (mark: Appointment['attendance']) => past.filter((a) => a.attendance === mark).length;
+  return { attended: number('attended'), missed: number('missed'), notMarked: number(null) };
+}
+
 function patients(copy: Copy, method: string, path: string, body: Body): Answer {
   const taken = (name: string, number: string, except?: string) => {
     const twin = known(copy, name, number);
@@ -502,11 +592,57 @@ function patients(copy: Copy, method: string, path: string, body: Body): Answer 
   const found = copy.patients.find((p) => p.id === id);
   if (!found) throw new Refusal(404, 'not_found');
   if (method === 'GET') return ok(patientDetail(copy, found));
+  if (method === 'DELETE' && !part) {
+    if (copy.role !== 'manager') throw new Refusal(403, 'manager_only');
+    if (copy.appointments.some((a) => a.patientId === found.id && a.status === 'booked' && Date.parse(a.startsAt) > nowMs())) {
+      throw new Refusal(409, 'patient_has_appointments');
+    }
+    const gone = new Set(copy.appointments.filter((a) => a.patientId === found.id).map((a) => a.id));
+    copy.appointments = copy.appointments.filter((a) => a.patientId !== found.id);
+    copy.notes = copy.notes.filter((n) => n.patientId !== found.id);
+    copy.tasks = copy.tasks.filter((t) => t.patientId !== found.id && (!t.appointmentId || !gone.has(t.appointmentId)));
+    callbacksOf(copy).forEach((c) => {
+      if (callbackPatientId(copy, c) === found.id) copy.callbackPatients.set(c.id, null);
+    });
+    copy.patients = copy.patients.filter((p) => p.id !== found.id);
+    recomputeDuplicates(copy, found.phone);
+    copy.revision++;
+    return ok({ deleted: true });
+  }
+  if (part === 'merge' && method === 'POST') {
+    if (copy.role !== 'manager') throw new Refusal(403, 'manager_only');
+    const fromId = String(body.fromPatientId);
+    if (fromId === found.id) throw invalid('fromPatientId', 'Cannot merge a patient into themselves');
+    const from = copy.patients.find((p) => p.id === fromId);
+    if (!from) throw new Refusal(404, 'not_found');
+    copy.appointments.filter((a) => a.patientId === from.id).forEach((a) => {
+      a.patientId = found.id;
+      if (a.status === 'booked' && Date.parse(a.startsAt) > nowMs()) {
+        a.patientName = found.name;
+        a.patientPhone = found.phone;
+      }
+    });
+    copy.notes.filter((n) => n.patientId === from.id).forEach((n) => { n.patientId = found.id; });
+    copy.tasks.filter((t) => t.patientId === from.id).forEach((t) => { t.patientId = found.id; });
+    callbacksOf(copy).forEach((c) => {
+      if (callbackPatientId(copy, c) === from.id) copy.callbackPatients.set(c.id, found.id);
+    });
+    copy.patients = copy.patients.filter((p) => p.id !== from.id);
+    recomputeDuplicates(copy, found.phone);
+    if (from.phone !== found.phone) recomputeDuplicates(copy, from.phone);
+    copy.revision++;
+    return ok(patientNow(copy, found));
+  }
   if (part === 'notes') {
     const note = { id: randomUUID(), text: text('text', body.text, 1, 500), role: copy.role, createdAt: instant(nowMs()) };
     copy.notes.push({ ...note, patientId: found.id });
     copy.revision++;
     return ok(note, 201);
+  }
+  if (part === 'tasks') {
+    const made = newTask(copy, { patientId: found.id, appointmentId: null, missedAt: null, text: text('text', body.text, 1, 200), dueOn: dueDate(body.dueOn) });
+    copy.revision++;
+    return ok(taskNow(copy, made), 201);
   }
   if (part === 'appointments') {
     const startsAt = instant(Date.parse(String(body.startsAt)));

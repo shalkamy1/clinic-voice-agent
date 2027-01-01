@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import type { VisitorClinic } from '../session/session.service';
 import { CurrentClinic, VisitorGuard } from '../session/visitor.guard';
 import { id, idPipe, localDate, SchemaPipe } from '../validation';
-import { appointmentChanges, callbackChange, DashboardService, newAppointment } from './dashboard.service';
+import { appointmentChanges, attendanceMark, callbackChange, DashboardService, newAppointment } from './dashboard.service';
 
 // Query values the contract does not name are ignored, unlike unknown body fields.
 const scheduleQuery = z.object({ date: localDate });
@@ -59,6 +59,15 @@ export class DashboardController {
     @Param('appointmentId', idPipe) appointmentId: string,
   ): Promise<object> {
     return this.dashboard.cancelAppointment(clinic.id, appointmentId);
+  }
+
+  @Put('appointments/:appointmentId/attendance')
+  setAttendance(
+    @CurrentClinic() clinic: VisitorClinic,
+    @Param('appointmentId', idPipe) appointmentId: string,
+    @Body(new SchemaPipe(attendanceMark)) body: z.output<typeof attendanceMark>,
+  ): Promise<object> {
+    return this.dashboard.setAttendance(clinic.id, appointmentId, body);
   }
 
   @Get('calls')

@@ -2,7 +2,7 @@ import { Phone } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Appointment, Doctor } from '@/api/types';
 import type { Book, Entry, Placed } from '@/lib/book';
-import { clock } from '@/lib/words';
+import { attendanceWord, clock } from '@/lib/words';
 import { BookFrame } from './book-frame';
 import { PhoneNumber } from './phone-number';
 
@@ -42,7 +42,18 @@ function closedWords(entry: Extract<Entry, { kind: 'closed' }>): string {
 const CELL = 'flex h-full flex-col w-full min-w-0 px-12 py-4 text-start';
 const PRESS = 'focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-2';
 
-function AppointmentText({ appointment, start, end }: { appointment: Appointment; start: number; end: number }) {
+function AppointmentText({
+  appointment,
+  start,
+  end,
+  nowMs,
+}: {
+  appointment: Appointment;
+  start: number;
+  end: number;
+  nowMs: number | undefined;
+}) {
+  const came = nowMs === undefined ? null : attendanceWord(appointment, nowMs);
   return (
     <>
       <span className="flex items-center gap-8">
@@ -56,6 +67,7 @@ function AppointmentText({ appointment, start, end }: { appointment: Appointment
       </span>
       <span className="block text-13 text-ink-3">
         <PhoneNumber value={appointment.patientPhone} />
+        {came && <span>، {came}</span>}
         <span className="sr-only">{`، من ${clock(start)} لحد ${clock(end)}`}</span>
       </span>
     </>
@@ -68,17 +80,19 @@ function EntryCell({
   actions,
   selected,
   fresh,
+  nowMs,
 }: {
   entry: Entry;
   doctor: Doctor;
   actions: BookActions | undefined;
   selected: boolean;
   fresh: boolean;
+  nowMs: number | undefined;
 }): ReactNode {
   switch (entry.kind) {
     case 'appointment': {
       const { appointment } = entry;
-      const text = <AppointmentText appointment={appointment} start={entry.start} end={entry.end} />;
+      const text = <AppointmentText appointment={appointment} start={entry.start} end={entry.end} nowMs={nowMs} />;
       if (!actions) return <div className={CELL}>{text}</div>;
       return (
         <button
@@ -128,6 +142,7 @@ export function BookView({
   actions,
   selectedId,
   freshIds,
+  nowMs,
 }: {
   book: Book;
   specialtyOf: (doctor: Doctor) => string;
@@ -135,6 +150,8 @@ export function BookView({
   actions?: BookActions;
   selectedId?: string | undefined;
   freshIds?: ReadonlySet<string> | undefined;
+  /** Without it nothing is said about who came */
+  nowMs?: number;
 }) {
   // More doctors than fit side by side: the book scrolls sideways inside its own frame.
   const wide = book.columns.length > 4;
@@ -201,6 +218,7 @@ export function BookView({
                     actions={actions}
                     selected={!!id && id === selectedId}
                     fresh={!!id && !!freshIds?.has(id)}
+                    nowMs={nowMs}
                   />
                 </Line>
               );

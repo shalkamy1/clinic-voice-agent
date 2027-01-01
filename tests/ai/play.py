@@ -18,6 +18,9 @@ NAME, PHONE = "رانيا عادل", "01055555555"
 TOMORROW_530 = use(
     "find_times", doctor="d1", day_kind="tomorrow", time_kind="clock", hour=5, minute_phrase="half"
 )
+TODAY_600 = use(
+    "find_times", doctor="d1", day_kind="today", time_kind="clock", hour=6, part="evening"
+)
 TOMORROW_630 = use(
     "find_times", doctor="d1", day_kind="tomorrow", time_kind="clock", hour=6, minute_phrase="half"
 )
@@ -26,6 +29,7 @@ BOOK = use("prepare_booking", choice=1, patient_name=NAME, patient_phone=PHONE)
 
 CALLS: dict[str, tuple[list[str], list[Step]]] = {
     "book": (["عايزة د. منى بكرة خمسة ونص، رانيا عادل 01055555555", "أيوه"], [TOMORROW_530, BOOK]),
+    "book_today": (["عايزة د. منى النهارده ستة بالليل، رانيا عادل 01055555555", "أيوه"], [TODAY_600, BOOK]),
     "move": (
         ["عايزة أنقل ميعادي لستة ونص، رانيا عادل 01055555555", "أيوه"],
         [MINE, TOMORROW_630, use("prepare_move", appointment=1, choice=1)],

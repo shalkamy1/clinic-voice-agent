@@ -145,12 +145,23 @@ it('fills a new copy with the seed of section 11 and no calls', async () => {
   const visitor = await api.visitor();
   const { rows } = await api.db.query<{ line: string }>(
     `SELECT concat_ws(' ', to_char(a.starts_at AT TIME ZONE 'Africa/Cairo', 'MM-DD HH24:MI'), d.position,
-                      a.patient_name, right(a.patient_phone, 2)) AS line
+                      a.patient_name, right(a.patient_phone, 2), a.attendance) AS line
      FROM appointments a JOIN doctors d ON d.id = a.doctor_id
      ORDER BY a.starts_at::date, d.position, a.starts_at`,
   );
-  expect(rows).toHaveLength(22);
-  expect(rows.slice(0, 13).map((row) => row.line)).toEqual([
+  expect(rows).toHaveLength(39);
+  const past = rows.slice(0, 17).map((row) => row.line);
+  expect(past.slice(0, 7)).toEqual([
+    '12-24 09:30 1 كمال فتحي 15 missed',
+    '12-24 11:00 1 هالة فؤاد 13 attended',
+    '12-24 17:00 1 آدم كريم 13 attended',
+    '12-24 12:20 3 ليان كريم 13 attended',
+    '12-24 13:20 3 نهى رمزي 16 attended',
+    '12-24 15:20 3 نهى رمزي السيد 16 attended',
+    '12-26 09:30 1 أحمد سمير 01 attended',
+  ]);
+  expect(past.filter((line) => !line.endsWith(' attended'))).toEqual([past[0], past[16]]);
+  expect(rows.slice(17, 30).map((row) => row.line)).toEqual([
     '12-28 09:30 1 أحمد سمير 01',
     '12-28 11:00 1 فاطمة حسن 02',
     '12-28 17:00 1 محمود علي 03',
@@ -176,7 +187,7 @@ it('fills a new copy with the seed of section 11 and no calls', async () => {
   ]);
   expect((await visitor.get('/calls')).body).toEqual({ calls: [] });
   expect((await visitor.get('/callbacks')).body).toEqual({ callbacks: [] });
-  expect((await visitor.get('/stats')).body).toEqual({ calls: 0, bookings: 0, handovers: 0, handoverReasons: [] });
+  expect((await visitor.get('/stats')).body).toEqual({ calls: 0, bookings: 0, handovers: 0, handoverReasons: [], attendance: { attended: 15, missed: 1, notMarked: 3 } });
 });
 
 it('moves the seed holiday off a Friday', async () => {

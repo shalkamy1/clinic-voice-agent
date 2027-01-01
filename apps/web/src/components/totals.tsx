@@ -1,7 +1,7 @@
 'use client';
 
 import { api } from '@/api/client';
-import { reasonWords } from '@/lib/words';
+import { attendanceWords, reasonWords } from '@/lib/words';
 import { useData } from './dashboard';
 
 function Table({ caption, head, rows }: { caption: string; head: string; rows: [string, number][] }) {
@@ -63,6 +63,18 @@ export function TotalsPage() {
               مفيش مكالمة راحت لحد من العيادة لسه. لما ده يحصل، الأسباب هتظهر هنا بالأكتر.
             </p>
           )}
+          <div>
+            <Table
+              caption="الحضور لحد دلوقتي"
+              head="المواعيد اللي وقتها جه"
+              rows={[
+                [attendanceWords.attended, data.attendance.attended],
+                [attendanceWords.missed, data.attendance.missed],
+                [attendanceWords.none, data.attendance.notMarked],
+              ]}
+            />
+            <p className="mt-8 text-13 text-ink-3">المواعيد التجريبية محسوبة هنا.</p>
+          </div>
         </div>
       )}
     </div>

@@ -40,6 +40,7 @@ export interface CallRow extends CallHead {
 export interface CallbackRow {
   id: string;
   call_id: string;
+  patient_id: string | null;
   reason: CallbackReason;
   name: string | null;
   phone: string | null;
@@ -76,6 +77,11 @@ export function callbackDto(callback: CallbackRow): object {
     status: callback.status,
     createdAt: formatInstant(callback.created_at),
   };
+}
+
+/** Callback for the staff follow-up page. Never sent to the AI service (Rule C-2). */
+export function followUpCallbackDto(callback: CallbackRow): object {
+  return { ...callbackDto(callback), patientId: callback.patient_id };
 }
 
 export async function findCallback(sql: Sql, callId: string): Promise<CallbackRow | undefined> {

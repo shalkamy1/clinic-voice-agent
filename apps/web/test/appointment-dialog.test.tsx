@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '@/api/client';
-import type { Doctor } from '@/api/types';
+import type { Appointment, Doctor } from '@/api/types';
 import { AppointmentDialog } from '@/components/appointment-dialog';
 import { DashboardProvider } from '@/components/dashboard';
 
@@ -98,4 +98,49 @@ test('a missing time is an error, until the wanted time becomes free', async () 
   await arrive(free('09:30', '10:00'));
   expect(screen.queryByText(NO_TIME)).toBeNull();
   expect(timeIsWrong()).toBe(false);
+});
+
+describe('did the patient come', () => {
+  const visit = (time: string, attendance: Appointment['attendance'] = null): Appointment => ({
+    id: 'a', patientId: 'p', doctorId: 'mona', doctorNameAr: doctor.nameAr, doctorNameEn: '', patientName: 'سمير فؤاد',
+    patientPhone: '01000000044', startsAt: `2026-12-28T${time}:00+02:00`, endsAt: `2026-12-28T${time}:00+02:00`,
+    status: 'booked', attendance, source: 'dashboard',
+  });
+  const show = async (appointment: Appointment) => {
+    render(
+      <DashboardProvider fallback={() => null}>
+        <AppointmentDialog paper={{ kind: 'change', appointment }} doctors={[doctor]} onClose={() => {}} />
+      </DashboardProvider>,
+    );
+    await wait(0);
+  };
+  const pressed = () => screen.getAllByRole('button', { pressed: true, hidden: true }).map((button) => button.textContent);
+
+  test('it is asked only after the start time', async () => {
+    await show(visit('12:30'));
+    expect(screen.queryByText('ماجاش')).toBeNull();
+  });
+
+  test('a press is saved at once and stays pressed', async () => {
+    const save = vi.spyOn(api, 'setAttendance').mockImplementation(async (_, attendance) => visit('11:00', attendance));
+    await show(visit('11:00'));
+    expect(pressed()).toEqual(['لسه متعلّمش']);
+    fireEvent.click(screen.getByText('ماجاش'));
+    await wait(0);
+    expect(save).toHaveBeenCalledWith('a', 'missed');
+    expect(pressed()).toEqual(['ماجاش']);
+    fireEvent.click(screen.getByText('لسه متعلّمش'));
+    await wait(0);
+    expect(save).toHaveBeenLastCalledWith('a', null);
+    expect(pressed()).toEqual(['لسه متعلّمش']);
+  });
+
+  test('a mark that was not saved is not shown, and it says why', async () => {
+    vi.spyOn(api, 'setAttendance').mockRejectedValue(new ApiError('network'));
+    await show(visit('11:00', 'attended'));
+    fireEvent.click(screen.getByText('ماجاش'));
+    await wait(0);
+    expect(pressed()).toEqual(['حضر']);
+    expect(screen.getByRole('alert', { hidden: true }).textContent).toContain('مفيش رد من السيرفر');
+  });
 });

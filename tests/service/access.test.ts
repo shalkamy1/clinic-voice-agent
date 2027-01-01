@@ -44,6 +44,9 @@ test('two visitors never see or change each other’s clinic', async () => {
   const { id: callId } = await call(api, other.clinicId);
   const callback = await ai(api, 'PUT', `${callId}/callback`, { reason: 'caller_asked', summary: 'عايز موظف' });
 
+  const { body: otherPatient } = await other.ask('POST', '/patients', { name: 'مريض آخر', phone: '01000000088' });
+  const { body: otherPatientTwo } = await other.ask('POST', '/patients', { name: 'مريض ثاني', phone: '01000000088' });
+
   for (const [method, path, body] of [
     ['PATCH', `/appointments/${booked.body.id}`, { patientName: 'حد تاني' }],
     ['POST', `/appointments/${booked.body.id}/cancel`, undefined],
@@ -51,11 +54,16 @@ test('two visitors never see or change each other’s clinic', async () => {
     ['PATCH', `/callbacks/${callback.body.id}`, { status: 'done' }],
     ['PATCH', `/settings/doctors/${doctorId}`, { nameAr: 'د. حد تاني' }],
     ['GET', `/availability?doctorId=${doctorId}&date=2027-01-05`, undefined],
+    ['POST', `/patients/${otherPatient.id}/merge`, { fromPatientId: otherPatientTwo.id }],
+    ['DELETE', `/patients/${otherPatient.id}`, undefined],
   ] as const) {
     assert.equal((await mine.ask(method, path, body)).code, 'not_found', `${method} ${path}`);
   }
   assert.deepEqual((await mine.ask('GET', '/calls')).body.calls, []);
   assert.deepEqual((await mine.ask('GET', '/callbacks')).body.callbacks, []);
+  assert.deepEqual((await mine.ask('GET', '/follow-up')).body.callbacks, []);
+  const mineTasks = (await mine.ask('GET', '/follow-up')).body.tasks as { patientId: string }[];
+  assert.equal(mineTasks.some((t) => t.patientId === otherPatient.id), false);
   // Nor can a call in one copy find an appointment in another.
   const { id } = await call(api, mine.clinicId);
   const found = await ai(api, 'POST', `${id}/appointments/search`, { phone: patient.patientPhone, name: patient.patientName });
@@ -66,6 +74,9 @@ test('the receptionist reads the settings and every write is refused by the API'
   const visitor = await Visitor.open(api);
   const { body: settings } = await visitor.ask('GET', '/settings');
   const doctor = settings.doctors[0].doctor.id as string;
+  const { body: firstPatient } = await visitor.ask('POST', '/patients', { name: 'منى أولى', phone: '01000000091' });
+  const { body: secondPatient } = await visitor.ask('POST', '/patients', { name: 'منى ثانية', phone: '01000000091' });
+  const { body: thirdPatient } = await visitor.ask('POST', '/patients', { name: 'مريض للحذف', phone: '01000000092' });
   const writes = [
     ['PUT', '/settings/clinic', settings.clinic],
     ['POST', '/settings/doctors', { nameAr: 'د. هالة', nameEn: 'Dr. Hala', specialty: 'general', appointmentMinutes: 30 }],
@@ -74,6 +85,8 @@ test('the receptionist reads the settings and every write is refused by the API'
     ['PUT', '/settings/holidays', { holidays: [] }],
     ['PUT', '/settings/prices', { prices: [] }],
     ['PUT', '/settings/insurers', { insurers: [] }],
+    ['POST', `/patients/${firstPatient.id}/merge`, { fromPatientId: secondPatient.id }],
+    ['DELETE', `/patients/${thirdPatient.id}`, undefined],
   ] as const;
   await visitor.ask('PUT', '/session/role', { role: 'receptionist' });
   for (const [method, path, body] of writes) {

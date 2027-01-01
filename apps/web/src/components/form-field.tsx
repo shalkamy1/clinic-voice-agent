@@ -45,5 +45,9 @@ export function FormField({
 
 /** Moves to the first field with an error once the errors are on the screen. */
 export function focusFirstError(form: HTMLElement | null): void {
-  requestAnimationFrame(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+  requestAnimationFrame(() => {
+    const wrong = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    // A group of choices is wrong as a whole, and only its choices can have the focus.
+    (wrong?.querySelector('input') ?? wrong)?.focus();
+  });
 }

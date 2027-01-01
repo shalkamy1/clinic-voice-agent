@@ -67,6 +67,17 @@ const PATIENTS = [
   'عمر فاروق', 'سلمى طارق', 'حسن عبد الله', 'ليلى أشرف', 'مروان سعيد', 'دينا وائل',
 ];
 
+/** Only in the past: one who did not come, a family on one number, and perhaps one person twice. */
+const PAST_PATIENTS: [name: string, phone: string][] = [
+  ['كمال فتحي', '01000000015'],
+  ['هالة فؤاد', '01000000013'],
+  ['آدم كريم', '01000000013'],
+  ['ليان كريم', '01000000013'],
+  ['نهى رمزي', '01000000016'],
+  ['نهى رمزي السيد', '01000000016'],
+];
+const POSSIBLE_DUPLICATE = 'نهى رمزي السيد';
+
 const FRIDAY = 5;
 const DAYS_WITH_APPOINTMENTS = 4;
 const BOOKED_STARTS = [1, 4, 10];
@@ -87,20 +98,33 @@ export interface SeedAppointment {
   phone: string;
 }
 
-export function seedAppointments(doctors: Doctor[], today: string): SeedAppointment[] {
-  const slots = Array.from({ length: DAYS_WITH_APPOINTMENTS }, (_, days) => addDays(today, days)).flatMap((date) =>
+function seedSlots(doctors: Doctor[], firstDay: string) {
+  return Array.from({ length: DAYS_WITH_APPOINTMENTS }, (_, days) => addDays(firstDay, days)).flatMap((date) =>
     doctors.flatMap((doctor) => {
       const starts = startsOn(doctor, date);
       return BOOKED_STARTS.flatMap((number) => starts[number] ?? []);
     }),
   );
-  return slots.map(({ doctor, at: start }, index) => {
-    const patient = index % PATIENTS.length;
+}
+
+function regular(index: number): { name: string; phone: string } {
+  const patient = index % PATIENTS.length;
+  return { name: PATIENTS[patient]!, phone: `010000000${String(patient + 1).padStart(2, '0')}` };
+}
+
+export function seedAppointments(doctors: Doctor[], today: string): SeedAppointment[] {
+  return seedSlots(doctors, today).map(({ doctor, at: start }, index) => ({ doctor, start, ...regular(index) }));
+}
+
+/** The four days before today. The first was missed and nobody has marked the last. */
+function seedPast(doctors: Doctor[], today: string): (SeedAppointment & { attendance: 'attended' | 'missed' | null })[] {
+  return seedSlots(doctors, addDays(today, -DAYS_WITH_APPOINTMENTS)).map(({ doctor, at: start }, index, { length }) => {
+    const past = PAST_PATIENTS[index];
     return {
       doctor,
       start,
-      name: PATIENTS[patient]!,
-      phone: `010000000${String(patient + 1).padStart(2, '0')}`,
+      ...(past ? { name: past[0], phone: past[1] } : regular(index - PAST_PATIENTS.length)),
+      attendance: index === 0 ? 'missed' : index === length - 1 ? null : 'attended',
     };
   });
 }
@@ -142,19 +166,25 @@ export async function seedClinic(sql: Sql, clinicId: string, today: string): Pro
      SELECT $1, * FROM unnest($2::int[], $3::text[], $4::text[])`,
     [clinicId, INSURERS.map((_, index) => index + 1), INSURERS.map(([ar]) => ar), INSURERS.map(([, en]) => en)],
   );
-  const appointments = seedAppointments(doctors, today);
-  const patients = new Map(appointments.map(({ phone, name }) => [phone, name]));
+  const appointments = [
+    ...seedPast(doctors, today),
+    ...seedAppointments(doctors, today).map((appointment) => ({ ...appointment, attendance: null })),
+  ];
+  const patients = new Map(appointments.map(({ name, phone }) => [name, phone]));
   await sql.query(
-    `INSERT INTO patients (clinic_id, source, created_at, phone, name)
-     SELECT c.id, 'seed', c.created_at, p.* FROM clinics c, unnest($2::text[], $3::text[]) AS p WHERE c.id = $1`,
-    [clinicId, [...patients.keys()], [...patients.values()]],
+    `INSERT INTO patients (clinic_id, source, created_at, name, phone, possible_duplicate)
+     SELECT c.id, 'seed', c.created_at, p.name, p.phone, p.name = $4
+     FROM clinics c, unnest($2::text[], $3::text[]) AS p (name, phone) WHERE c.id = $1`,
+    [clinicId, [...patients.keys()], [...patients.values()], POSSIBLE_DUPLICATE],
   );
-  // Every sample patient has their own number.
+  // No two sample patients have the same name.
   await sql.query(
-    `INSERT INTO appointments (clinic_id, source, patient_id, doctor_id, patient_name, patient_phone, starts_at, ends_at)
+    `INSERT INTO appointments
+       (clinic_id, source, patient_id, doctor_id, patient_name, patient_phone, starts_at, ends_at, attendance)
      SELECT $1, 'seed', p.id, a.*
-     FROM unnest($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[]) AS a (doctor, name, phone, starts, ends)
-     JOIN patients p ON p.clinic_id = $1 AND p.phone = a.phone`,
+     FROM unnest($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[], $7::text[])
+       AS a (doctor, name, phone, starts, ends, attendance)
+     JOIN patients p ON p.clinic_id = $1 AND p.name = a.name`,
     [
       clinicId,
       appointments.map((appointment) => appointment.doctor.id),
@@ -162,6 +192,14 @@ export async function seedClinic(sql: Sql, clinicId: string, today: string): Pro
       appointments.map((appointment) => appointment.phone),
       appointments.map((appointment) => at(appointment.start)),
       appointments.map((appointment) => at(endOf(appointment.doctor, appointment.start))),
+      appointments.map((appointment) => appointment.attendance),
     ],
+  );
+  // As if it was marked on the day itself, so it is overdue.
+  await sql.query(
+    `INSERT INTO tasks (clinic_id, patient_id, appointment_id, due_on, created_at)
+     SELECT clinic_id, patient_id, id, (starts_at AT TIME ZONE 'Africa/Cairo')::date, ends_at
+     FROM appointments WHERE clinic_id = $1 AND attendance = 'missed'`,
+    [clinicId],
   );
 }

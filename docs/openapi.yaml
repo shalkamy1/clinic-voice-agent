@@ -231,6 +231,25 @@ paths:
         '200': { $ref: '#/components/responses/Appointment' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/appointments/{appointmentId}/attendance:
+    parameters: [{ $ref: '#/components/parameters/AppointmentId' }]
+    put:
+      operationId: setAttendance
+      tags: [dashboard]
+      summary: Say whether the patient came, or take the mark away with null
+      description: >-
+        Missed makes one task to call the patient, due today. Any other value removes that task, unless
+        it was closed. Safe to repeat.
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found], '409': [appointment_not_started, appointment_cancelled] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [attendance], properties: { attendance: { $ref: '#/components/schemas/Attendance' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Appointment' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/patients:
     post:
       operationId: addPatient
@@ -321,6 +340,44 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Patient' }
         default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deletePatient
+      tags: [dashboard]
+      summary: Delete a patient with past appointments, notes and tasks. Calls stay without a patient link
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only], '404': [not_found], '409': [patient_has_appointments] }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [deleted]
+                properties:
+                  deleted: { const: true }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients/{patientId}/merge:
+    parameters: [{ $ref: '#/components/parameters/PatientId' }]
+    post:
+      operationId: mergePatient
+      tags: [dashboard]
+      summary: Merge another patient record into this one
+      x-error-codes: { '401': [no_session, session_expired], '403': [manager_only], '404': [not_found] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fromPatientId]
+              properties:
+                fromPatientId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/Patient' }
+        default: { $ref: '#/components/responses/Error' }
 
   /v1/patients/{patientId}/appointments:
     parameters: [{ $ref: '#/components/parameters/PatientId' }]
@@ -360,6 +417,86 @@ paths:
         '201':
           description: The note as saved
           content: { application/json: { schema: { $ref: '#/components/schemas/PatientNote' } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/patients/{patientId}/tasks:
+    parameters: [{ $ref: '#/components/parameters/PatientId' }]
+    post:
+      operationId: addPatientTask
+      tags: [dashboard]
+      summary: Add a follow-up task by hand
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text, dueOn]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 200 }
+                dueOn: { $ref: '#/components/schemas/DueDate' }
+      responses:
+        '201': { $ref: '#/components/responses/Task' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/follow-up:
+    get:
+      operationId: getFollowUp
+      tags: [dashboard]
+      summary: All callbacks and follow-up tasks together
+      x-error-codes: { '401': [no_session, session_expired] }
+      responses:
+        '200':
+          description: Callbacks ordered like /v1/callbacks, and tasks ordered open first by due date
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [callbacks, tasks]
+                properties:
+                  callbacks: { type: array, items: { $ref: '#/components/schemas/FollowUpCallback' } }
+                  tasks: { type: array, items: { $ref: '#/components/schemas/Task' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/tasks/{taskId}:
+    parameters: [{ $ref: '#/components/parameters/TaskId' }]
+    patch:
+      operationId: moveTask
+      tags: [dashboard]
+      summary: Move an open task to another day
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found], '409': [task_closed] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [dueOn], properties: { dueOn: { $ref: '#/components/schemas/DueDate' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Task' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/tasks/{taskId}/close:
+    parameters: [{ $ref: '#/components/parameters/TaskId' }]
+    post:
+      operationId: closeTask
+      tags: [dashboard]
+      summary: Close a task and say what happened
+      x-error-codes: { '401': [no_session, session_expired], '404': [not_found], '409': [task_closed] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome, note]
+              properties:
+                outcome: { $ref: '#/components/schemas/TaskOutcome' }
+                note: { type: [string, 'null'], minLength: 1, maxLength: 500 }
+      responses:
+        '200': { $ref: '#/components/responses/Task' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/account:
@@ -550,7 +687,7 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [calls, bookings, handovers, handoverReasons]
+                required: [calls, bookings, handovers, handoverReasons, attendance]
                 properties:
                   calls: { type: integer, description: 'All calls, in any state' }
                   bookings: { type: integer, description: Confirmed proposals of kind book }
@@ -565,6 +702,12 @@ paths:
                       properties:
                         reason: { $ref: '#/components/schemas/CallbackReason' }
                         count: { type: integer }
+                  attendance:
+                    type: object
+                    description: Started appointments that were not cancelled, sample data included
+                    additionalProperties: false
+                    required: [attended, missed, notMarked]
+                    properties: { attended: { type: integer }, missed: { type: integer }, notMarked: { type: integer } }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/settings:
@@ -1000,6 +1143,7 @@ components:
     AppointmentId: { name: appointmentId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CallId: { name: callId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     PatientId: { name: patientId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    TaskId: { name: taskId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     DoctorId: { name: doctorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
 
   responses:
@@ -1015,6 +1159,9 @@ components:
     Patient:
       description: The patient as saved
       content: { application/json: { schema: { $ref: '#/components/schemas/Patient' } } }
+    Task:
+      description: The task as saved
+      content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } }
     Account:
       description: Who is logged in now
       content:
@@ -1064,7 +1211,10 @@ components:
     ProposalKind: { type: string, enum: [book, reschedule, cancel] }
     CallbackStatus: { type: string, enum: [new, called, done] }
     CallbackReason: { type: string, enum: [caller_asked, angry, emergency, not_understood, unanswered_question, other] }
-    PatientStatus: { type: string, enum: [needs_follow_up, booked, no_appointment], description: 'Worked out by the API. The first that fits: an open callback, an upcoming appointment, neither' }
+    PatientStatus: { type: string, enum: [needs_follow_up, booked, missed, attended, new], description: 'Worked out by the API. The first that fits: an open callback or task, an upcoming appointment, the latest mark, no mark at all' }
+    Attendance: { type: [string, 'null'], enum: [attended, missed, null], description: 'Null until somebody marks it' }
+    TaskOutcome: { type: string, enum: [reached, no_answer, booked_again, not_interested] }
+    DueDate: { type: string, format: date, description: 'A date in Cairo from today to 365 days ahead' }
     Source: { type: string, enum: [ai, dashboard, seed], description: Who created it }
     UnavailableReason: { type: string, enum: [past, too_far, holiday, doctor_off, outside_hours, not_a_start_time, taken] }
 
@@ -1085,7 +1235,10 @@ components:
         - appointment_changed
         - appointment_in_past
         - appointment_cancelled
+        - appointment_not_started
+        - task_closed
         - doctor_has_appointments
+        - patient_has_appointments
         - patient_exists
         - account_exists
         - wrong_login
@@ -1255,7 +1408,7 @@ components:
     Appointment:
       type: object
       additionalProperties: false
-      required: [id, patientId, doctorId, doctorNameAr, doctorNameEn, patientName, patientPhone, startsAt, endsAt, status, source]
+      required: [id, patientId, doctorId, doctorNameAr, doctorNameEn, patientName, patientPhone, startsAt, endsAt, status, attendance, source]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         patientId: { $ref: '#/components/schemas/Id' }
@@ -1267,10 +1420,11 @@ components:
         startsAt: { $ref: '#/components/schemas/Instant' }
         endsAt: { $ref: '#/components/schemas/Instant' }
         status: { type: string, enum: [booked, cancelled] }
+        attendance: { $ref: '#/components/schemas/Attendance' }
         source: { $ref: '#/components/schemas/Source' }
     CallAppointment:
       type: object
-      description: What the AI service gets. It never learns which record the patient has
+      description: What the AI service gets. It never learns which record the patient has, or who came
       additionalProperties: false
       required: [id, doctorId, doctorNameAr, doctorNameEn, patientName, patientPhone, startsAt, endsAt, status, source]
       properties:
@@ -1324,16 +1478,36 @@ components:
         text: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         createdAt: { $ref: '#/components/schemas/Instant' }
+    Task:
+      type: object
+      additionalProperties: false
+      required: [id, patientId, patientName, patientPhone, reason, missedAt, text, dueOn, status, outcome, note, createdAt, doneAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        patientId: { $ref: '#/components/schemas/Id' }
+        patientName: { type: string }
+        patientPhone: { $ref: '#/components/schemas/Phone' }
+        reason: { type: string, enum: [missed_appointment, by_hand] }
+        missedAt: { oneOf: [{ $ref: '#/components/schemas/Instant' }, { type: 'null' }], description: Start of the missed appointment }
+        text: { type: [string, 'null'], description: What staff wrote. Null for a missed appointment }
+        dueOn: { $ref: '#/components/schemas/LocalDate' }
+        status: { type: string, enum: [open, done] }
+        outcome: { oneOf: [{ $ref: '#/components/schemas/TaskOutcome' }, { type: 'null' }] }
+        note: { type: [string, 'null'] }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        doneAt: { oneOf: [{ $ref: '#/components/schemas/Instant' }, { type: 'null' }] }
     PatientDetail:
       type: object
       additionalProperties: false
-      required: [patient, upcoming, earlier, calls, callbacks, notes]
+      required: [patient, duplicates, upcoming, earlier, calls, callbacks, tasks, notes]
       properties:
         patient: { $ref: '#/components/schemas/Patient' }
+        duplicates: { type: array, description: 'Other patients on the same number with the same first name', items: { $ref: '#/components/schemas/Patient' } }
         upcoming: { type: array, description: 'Booked and not started, soonest first', items: { $ref: '#/components/schemas/Appointment' } }
         earlier: { type: array, description: 'Started or cancelled, newest first', items: { $ref: '#/components/schemas/Appointment' } }
         calls: { type: array, description: 'Calls that changed one of the appointments, or asked for one of the callbacks. Newest first', items: { $ref: '#/components/schemas/CallSummary' } }
         callbacks: { type: array, description: 'Those that are not done, newest first', items: { $ref: '#/components/schemas/Callback' } }
+        tasks: { type: array, description: 'Open ones by day, then closed ones, newest first', items: { $ref: '#/components/schemas/Task' } }
         notes: { type: array, description: Newest first, items: { $ref: '#/components/schemas/PatientNote' } }
 
     TranscriptLine:
@@ -1392,6 +1566,20 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Id' }
         callId: { $ref: '#/components/schemas/Id' }
+        reason: { $ref: '#/components/schemas/CallbackReason' }
+        name: { type: [string, 'null'] }
+        phone: { oneOf: [{ $ref: '#/components/schemas/Phone' }, { type: 'null' }] }
+        summary: { type: string }
+        status: { $ref: '#/components/schemas/CallbackStatus' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+    FollowUpCallback:
+      type: object
+      additionalProperties: false
+      required: [id, callId, patientId, reason, name, phone, summary, status, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        callId: { $ref: '#/components/schemas/Id' }
+        patientId: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         reason: { $ref: '#/components/schemas/CallbackReason' }
         name: { type: [string, 'null'] }
         phone: { oneOf: [{ $ref: '#/components/schemas/Phone' }, { type: 'null' }] }

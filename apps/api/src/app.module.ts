@@ -10,8 +10,10 @@ import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
 import { Database } from './database';
 import { HealthController } from './health.controller';
+import { TasksController } from './follow-up/tasks.controller';
+import { TasksService } from './follow-up/tasks.service';
 import { CleanupJob } from './session/cleanup.job';
-import { PatientsController } from './patients/patients.controller';
+import { ManagerPatientsController, PatientsController } from './patients/patients.controller';
 import { PatientsService } from './patients/patients.service';
 import { SessionController } from './session/session.controller';
 import { SessionService } from './session/session.service';
@@ -29,6 +31,8 @@ export class AppModule {
         AccountController,
         DashboardController,
         PatientsController,
+        ManagerPatientsController,
+        TasksController,
         SettingsController,
         ManagerSettingsController,
         AiController,
@@ -42,6 +46,7 @@ export class AppModule {
         CleanupJob,
         DashboardService,
         PatientsService,
+        TasksService,
         SettingsService,
         CallsService,
         ProposalsService,

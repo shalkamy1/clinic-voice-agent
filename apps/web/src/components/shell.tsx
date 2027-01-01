@@ -13,6 +13,7 @@ import { StartButton } from './start-button';
 const PAGES = [
   { href: '/schedule', name: 'المواعيد' },
   { href: '/patients', name: 'المرضى' },
+  { href: '/follow-up', name: 'المتابعة' },
   { href: '/calls', name: 'المكالمات' },
   { href: '/totals', name: 'الإجمالي' },
   { href: '/settings', name: 'الإعدادات' },
@@ -66,7 +67,7 @@ function Header() {
           {session.clinicNameAr}
         </p>
         <nav aria-label="الأقسام" className="order-last w-full desk:order-none desk:h-full desk:w-auto">
-          <ul className="flex h-touch max-tablet:justify-between tablet:gap-8 desk:h-full">
+          <ul className="flex min-h-touch flex-wrap max-tablet:gap-x-8 tablet:gap-8 desk:h-full desk:flex-nowrap">
             {PAGES.map(({ href, name }) => {
               const here = isAt(path, href);
               return (
@@ -74,7 +75,7 @@ function Header() {
                   <Link
                     href={href}
                     aria-current={here ? 'page' : undefined}
-                    className={`flex h-full items-center border-b-2 px-8 max-tablet:px-4 max-tablet:text-14 desk:px-12 ${
+                    className={`flex min-h-touch items-center border-b-2 px-8 max-tablet:px-4 max-tablet:text-14 desk:h-full desk:px-12 ${
                       here ? 'border-ink font-medium' : 'border-transparent text-ink-2 hover:text-ink'
                     }`}
                   >
@@ -105,10 +106,11 @@ function Header() {
 /** Nothing here is worth seeing before an emergency, whatever page is open. */
 function EmergencyBar() {
   const { openEmergencies } = useDashboard();
-  const onSchedule = usePathname().startsWith('/schedule');
+  const path = usePathname();
+  const hidden = path.startsWith('/schedule') || path.startsWith('/follow-up');
   const some = openEmergencies.length > 0;
   return (
-    <div role="alert" className={onSchedule ? 'sr-only' : undefined}>
+    <div role="alert" className={hidden ? 'sr-only' : undefined}>
       {some && (
         <p className="flex flex-wrap items-center justify-center gap-x-16 bg-alarm px-16 text-white">
           <span className="py-8 font-medium">
@@ -116,7 +118,7 @@ function EmergencyBar() {
               ? 'احتمال طوارئ، ومحدش كلم المريض لسه.'
               : `احتمال طوارئ عند ${openEmergencies.length} مرضى، ومحدش كلمهم لسه.`}
           </span>
-          {!onSchedule && (
+          {!hidden && (
             <Link href="/schedule" className="flex min-h-touch items-center underline underline-offset-4">
               افتح طلبات المكالمة
             </Link>

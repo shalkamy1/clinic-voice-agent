@@ -8,7 +8,7 @@ declare global {
       /** Opens a new clinic copy the way a visitor does */
       openClinic(): void;
       /** A whole call to this visitor's clinic. Gives what was said */
-      phone(name: 'book' | 'move' | 'cancel' | 'person' | 'emergency' | 'price'): Chainable<string>;
+      phone(name: 'book' | 'book_today' | 'move' | 'cancel' | 'person' | 'emergency' | 'price'): Chainable<string>;
       /** The field with this label, in the open form or the open part of the settings */
       field(label: string): Chainable<JQuery<HTMLElement>>;
       /** WCAG 2.2 AA rules that a program can check, and no sideways scrolling */

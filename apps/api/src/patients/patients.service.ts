@@ -1,18 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { appointmentDto, findAppointments } from '../booking/appointments';
-import { nameWords, sameName } from '../booking/names';
-import { addPatient, correctPatient, requirePatient, type PatientSource } from '../booking/patients';
+import { nameWords, sameFirstName, sameName } from '../booking/names';
+import {
+  addPatient,
+  correctPatient,
+  deletePatient,
+  mergePatients,
+  requirePatient,
+  type PatientSource,
+} from '../booking/patients';
 import { callbackDto, callDto, type CallbackRow, type CallHead } from '../calls/calls';
 import { Clock } from '../clock';
 import { at, Database, type Sql } from '../database';
-import { ApiError } from '../errors';
+import { ApiError, validationFailed } from '../errors';
+import { findTasks } from '../follow-up/tasks';
 import type { Role } from '../session/session.service';
 import { formatInstant } from '../time/cairo';
-import { cleanPhone, dialled, personName, phoneInput, text, trimmed } from '../validation';
+import { cleanPhone, dialled, id, personName, phoneInput, text, trimmed } from '../validation';
 
 const PAGE = 50;
-const STATUSES = ['needs_follow_up', 'booked', 'no_appointment'] as const;
+const STATUSES = ['needs_follow_up', 'booked', 'missed', 'attended', 'new'] as const;
 
 export const patientSearch = z.strictObject({
   query: text(0, 80),
@@ -24,6 +32,7 @@ export const patientChanges = newPatient
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, 'Send at least one field');
 export const newNote = z.strictObject({ text: trimmed(1, 500) });
+export const mergeBody = z.strictObject({ fromPatientId: id });
 
 interface PatientRow {
   id: string;
@@ -39,15 +48,21 @@ interface PatientRow {
 
 /** Every patient of clinic $1 with a status as it is at $2 (requirements, section 4.2). */
 const PATIENTS = `
-  SELECT p.*, CASE WHEN waiting THEN 'needs_follow_up' WHEN next_at IS NOT NULL THEN 'booked' ELSE 'no_appointment' END AS status
+  SELECT p.*, CASE WHEN waiting THEN 'needs_follow_up' WHEN next_at IS NOT NULL THEN 'booked'
+              ELSE coalesce(last_mark, 'new') END AS status
   FROM (
     SELECT id, name, search_name, phone, source, possible_duplicate, created_at,
            (SELECT min(starts_at) FROM appointments a
             WHERE a.clinic_id = $1 AND a.patient_id = patients.id AND a.status = 'booked' AND a.starts_at > $2) AS next_at,
            (SELECT max(starts_at) FROM appointments a
             WHERE a.clinic_id = $1 AND a.patient_id = patients.id AND a.status = 'booked' AND a.starts_at <= $2) AS last_at,
+           (SELECT attendance FROM appointments a
+            WHERE a.clinic_id = $1 AND a.patient_id = patients.id AND a.attendance IS NOT NULL
+            ORDER BY a.starts_at DESC LIMIT 1) AS last_mark,
            EXISTS (SELECT 1 FROM callbacks c
-                   WHERE c.clinic_id = $1 AND c.patient_id = patients.id AND c.status <> 'done') AS waiting
+                   WHERE c.clinic_id = $1 AND c.patient_id = patients.id AND c.status <> 'done')
+           OR EXISTS (SELECT 1 FROM tasks t
+                      WHERE t.clinic_id = $1 AND t.patient_id = patients.id AND t.done_at IS NULL) AS waiting
     FROM patients WHERE clinic_id = $1
   ) AS p`;
 
@@ -91,7 +106,11 @@ export class PatientsService {
       [clinicId, patientId],
     );
     const accounts = onPhone.filter((account) => sameName(account.name, patient.name)).map((account) => account.id);
-    const [appointments, calls, callbacks, notes] = await Promise.all([
+    const [samePhone, appointments, calls, callbacks, tasks, notes] = await Promise.all([
+      this.db.query<PatientRow>(
+        `SELECT * FROM (${PATIENTS}) AS found WHERE phone = $3 AND id <> $4 ORDER BY created_at, id`,
+        [clinicId, at(now), patient.phone, patientId],
+      ),
       findAppointments(this.db, clinicId, 'a.patient_id = $2', [patientId]),
       this.db.query<CallHead>(
         `SELECT id, started_at, deadline_at, ended_at, result, summary FROM calls
@@ -107,14 +126,17 @@ export class PatientsService {
         `SELECT * FROM callbacks WHERE clinic_id = $1 AND patient_id = $2 AND status <> 'done' ORDER BY created_at DESC, id`,
         [clinicId, patientId],
       ),
+      findTasks(this.db, clinicId, 't.patient_id = $2', [patientId]),
       this.db.query<NoteRow>(
         'SELECT * FROM patient_notes WHERE clinic_id = $1 AND patient_id = $2 ORDER BY created_at DESC, id',
         [clinicId, patientId],
       ),
     ]);
+    const duplicates = samePhone.filter((other) => sameFirstName(other.name, patient.name));
     const isUpcoming = ({ status, start }: (typeof appointments)[number]) => status === 'booked' && start > now;
     return {
       patient,
+      duplicates: duplicates.map(patientDto),
       upcoming: appointments.filter(isUpcoming).map(appointmentDto),
       earlier: appointments
         .filter((appointment) => !isUpcoming(appointment))
@@ -122,6 +144,7 @@ export class PatientsService {
         .map(appointmentDto),
       calls: calls.map((call) => callDto(call, now)),
       callbacks: callbacks.map(callbackDto),
+      tasks,
       notes: notes.map(noteDto),
     };
   }
@@ -149,6 +172,23 @@ export class PatientsService {
         [clinicId, patientId, body.text, role, at(now)],
       );
       return noteDto(note!);
+    });
+  }
+
+  async merge(clinicId: string, keepId: string, fromId: string): Promise<object> {
+    if (keepId === fromId) {
+      throw validationFailed({ path: 'fromPatientId', problem: 'Cannot merge a patient into themselves' });
+    }
+    return this.db.writeClinic(clinicId, 'session_expired', async ({ sql, now }) => {
+      await mergePatients(sql, clinicId, keepId, fromId, now);
+      return patientNow(sql, clinicId, keepId, now);
+    });
+  }
+
+  async remove(clinicId: string, patientId: string): Promise<object> {
+    return this.db.writeClinic(clinicId, 'session_expired', async ({ sql, now }) => {
+      await deletePatient(sql, clinicId, patientId, now);
+      return { deleted: true };
     });
   }
 }

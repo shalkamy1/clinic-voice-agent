@@ -8,7 +8,6 @@ import array
 import asyncio
 import json
 import time
-from uuid import UUID
 
 import pytest
 from real import API_URL, KEY, Clinic, cairo
@@ -19,7 +18,7 @@ from clinic_ai import ears as hearing
 from clinic_ai import mouth as speaking
 from clinic_ai.api import ApiClient
 from clinic_ai.config import BACKUP_GEMINI_MODEL, DEFAULT_GEMINI_MODEL
-from clinic_ai.voice_server import VoiceServer
+from clinic_ai.voice_server import Caller, VoiceServer
 
 PAGE = "http://localhost:3100"
 PORT = 3192
@@ -99,8 +98,8 @@ async def test_a_spoken_booking(clinic: Clinic) -> None:
         lines[line] = for_microphone(b"".join([sound async for sound in caller.speak(line)]))
     first, details, yes = lines.values()
 
-    async def find(cookie: str) -> UUID | None:
-        return clinic.id if cookie == "me" else None
+    async def find(cookies: dict[str, str]) -> Caller | None:
+        return Caller(clinic.id) if cookies.get("cvr_visitor") == "me" else None
 
     api = ApiClient(API_URL, KEY)
     model = GeminiModel(GOOGLE_KEY, DEFAULT_GEMINI_MODEL, BACKUP_GEMINI_MODEL)

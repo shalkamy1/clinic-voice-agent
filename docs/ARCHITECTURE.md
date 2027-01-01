@@ -312,6 +312,13 @@ The third, `003_patient_pages.sql`, adds what the patient pages need.
 - A patient's calls are found through confirmed proposals, open callbacks, and accounts with the same number and full name. `callbacks.patient_id` is set when the name and number of the request fit one patient.
 - Correcting a patient also corrects their upcoming appointments. The others keep what they were booked with.
 
+The fourth, `004_attendance_and_tasks.sql`, adds who came and what the staff still have to do.
+
+- `appointments.attendance` is empty until somebody marks it, and only a booked appointment can have a mark. The API refuses a mark before the start time.
+- A missed mark makes one task, due today in Cairo. `UNIQUE (clinic_id, appointment_id)` on `tasks` keeps it at one, from any number of windows. Any other mark deletes the task, unless somebody closed it.
+- A task made by hand has a text and no appointment. A closed task has an outcome, and can no longer be changed.
+- `CallAppointment`, the appointment that the AI service gets, has no attendance.
+
 ### Transactions
 
 Every transaction that writes to a clinic copy starts with:
@@ -644,8 +651,9 @@ Every new copy gets this data in the same transaction as the `clinics` row. All 
 - **Insurers:** تأمين النموذج / Example Insurance. الرعاية التجريبية / Demo Care.
 - **Holiday:** today + 12 days, or + 13 if that is a Friday. إجازة تجريبية / Demo holiday.
 - **Appointments**, source `seed`: for each date from today to today + 3, for each doctor by `position`, take that date's start times in order and book numbers 1, 4 and 10, counting from 0, where they exist. On today's date this includes times that have passed. Give each the next patient from the list, starting again after the last.
+- **Past appointments:** the same for the four days before today. The first six patients are only in the past: كمال فتحي (phone ends in 15), a mother and two children on one number, هالة فؤاد and آدم كريم and ليان كريم (13), and one possible duplicate, نهى رمزي and نهى رمزي السيد (16). Then the list below from its start. The first appointment was missed and has an open task due on its own day, the last has no mark, and the others were attended.
 - **Patients:** number *n* from 1 to 12 has the phone `010000000` followed by *n* in two digits: أحمد سمير، فاطمة حسن، محمود علي، نورا إبراهيم، يوسف خالد، هدى مصطفى، عمر فاروق، سلمى طارق، حسن عبد الله، ليلى أشرف، مروان سعيد، دينا وائل.
-- **No calls and no callbacks.** The lists start empty and the totals start at 0, so no made-up number looks like a result.
+- **No calls and no callbacks.** The lists start empty and their totals start at 0, so no made-up number looks like a result. The attendance totals count the sample appointments, and the page says so.
 
 `openingHours` in the clinic's details is not stored. For each weekday it is the working ranges of all active doctors, joined where they touch or overlap.
 

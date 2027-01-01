@@ -2,7 +2,7 @@
 
 The receptionist already books, moves and cancels appointments. This phase remembers the patient behind each appointment: one record per patient, whether they came, and what the staff still have to do for them.
 
-- **Status:** draft 0.2. Steps 1 and 2 of section 7 are built, and the patient account (3.5).
+- **Status:** draft 0.4. Steps 1 to 6 of section 7 and the patient account (3.5) are built.
 - **Builds on:** `REQUIREMENTS.md`. Its rules R-1 to R-9 and its limits still apply.
 - **Purpose:** still a demo with made-up patients, on free services only.
 - **Priorities:** Must, Should and Could mean the same as in `REQUIREMENTS.md`.
@@ -148,8 +148,6 @@ The first line that fits is the one shown.
 | Attended | The last marked appointment was attended |
 | New | None of the above |
 
-Until attendance exists (step 3), the last three show as one: no upcoming appointment.
-
 ### 4.3 Database changes
 
 | Table | Change |
@@ -163,7 +161,7 @@ Until attendance exists (step 3), the last three show as one: no upcoming appoin
 | `calls` | Add an optional `account_id`. The patient is found through the confirmed proposals, so a call about two children belongs to both |
 
 - Attendance is a separate column. `status` stays `booked` or `cancelled`, because the constraint that stops double booking covers only `booked` rows.
-- Each step adds its own migration file. `002` adds `patients` and `appointments.patient_id`, and gives appointments already saved a patient by the rule in 4.1. `003` adds notes, accounts and the links from calls and callbacks. Tasks and attendance come with step 3.
+- Each step adds its own migration file. `002` adds `patients` and `appointments.patient_id`, and gives appointments already saved a patient by the rule in 4.1. `003` adds notes, accounts and the links from calls and callbacks. `004` adds attendance and tasks.
 - Every link includes the clinic, as the current tables do, so a row cannot point to a patient in another copy.
 
 ### 4.4 Screens
